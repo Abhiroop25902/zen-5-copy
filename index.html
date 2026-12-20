@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101813">
+  <title>Moss &amp; Mace | Paladin Arena</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="src/terrain.js" defer></script>
+  <script src="src/sprites.js" defer></script>
+  <script src="src/audio.js" defer></script>
+  <script src="src/game.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <div>
+          <p class="eyebrow">Paladin arena</p>
+          <h1>Moss <span>&amp;</span> Mace</h1>
+        </div>
+      </div>
+      <div class="tools">
+        <button class="toolbar-button" type="button" id="sound" aria-pressed="false" title="Toggle sound (M)">
+          <span class="speaker-icon" aria-hidden="true"></span><span id="sound-label">Sound off</span>
+        </button>
+        <button class="toolbar-button" type="button" id="fullscreen" aria-pressed="false" title="Toggle fullscreen">
+          <span class="expand-icon" aria-hidden="true"></span><span id="fullscreen-label">Fullscreen</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="game-layout">
+      <section class="playfield" id="playfield" aria-label="Verdant Court playfield">
+        <div class="screen" id="screen">
+          <canvas id="arena" width="960" height="540" tabindex="0" aria-label="Paladin combat arena. Move with WASD or arrow keys. Attack with J or Space.">This game uses Canvas 2D.</canvas>
+          <div class="hud">
+            <div class="health">
+              <div class="health-title"><span>Paladin</span><span id="health-value">100 / 100</span></div>
+              <div class="health-track" id="health-meter" role="meter" aria-label="Paladin health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                <span id="health-fill"></span>
+              </div>
+            </div>
+            <div class="wave-badge"><span aria-hidden="true" class="small-diamond"></span><span id="wave-label">Wave 1 / 3</span></div>
+          </div>
+          <button class="exit-fullscreen toolbar-button" id="exit-fullscreen" type="button" aria-label="Exit fullscreen" title="Exit fullscreen">
+            <span class="expand-icon" aria-hidden="true"></span>
+          </button>
+          <p class="wave-notice" id="wave-notice" hidden></p>
+          <div class="outcome" id="outcome" hidden>
+            <div class="outcome-card">
+              <span class="outcome-mark" aria-hidden="true">✦</span>
+              <h2 id="outcome-title"></h2>
+              <p id="outcome-copy"></p>
+              <button class="primary-button" id="replay" type="button">Play again</button>
+            </div>
+          </div>
+        </div>
+        <div class="touch-controls" aria-label="Touch controls">
+          <div class="touch-pad" role="group" aria-label="Movement pad">
+            <button type="button" class="touch-up" data-direction="up" aria-label="Move up">▲</button>
+            <button type="button" class="touch-left" data-direction="left" aria-label="Move left">◀</button>
+            <span class="touch-center" aria-hidden="true">✦</span>
+            <button type="button" class="touch-right" data-direction="right" aria-label="Move right">▶</button>
+            <button type="button" class="touch-down" data-direction="down" aria-label="Move down">▼</button>
+          </div>
+          <button type="button" class="touch-attack" id="touch-attack"><span aria-hidden="true">✦</span>Attack</button>
+        </div>
+        <div class="field-caption">
+          <span><span class="location-icon" aria-hidden="true">◇</span> The Verdant Court</span>
+          <span id="enemy-count" role="status">2 shades remaining</span>
+        </div>
+      </section>
+
+      <aside class="guide" aria-label="Arena guide">
+        <section class="objective" aria-labelledby="objective-title">
+          <p class="eyebrow">The trial</p>
+          <h2 id="objective-title">Clear the court</h2>
+          <p>Defeat three waves of shades.</p>
+          <div class="wave-steps" id="wave-steps" aria-label="Wave progress">
+            <span class="wave-step current"><span aria-hidden="true"></span>I</span>
+            <span class="wave-step"><span aria-hidden="true"></span>II</span>
+            <span class="wave-step"><span aria-hidden="true"></span>III</span>
+          </div>
+        </section>
+        <section class="controls" aria-labelledby="controls-title">
+          <h2 id="controls-title">Controls</h2>
+          <dl class="key-list">
+            <div class="key-row">
+              <dt>Move</dt>
+              <dd>
+                <span class="key-group" aria-label="W A S D"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+                <span class="key-alt">or</span>
+                <span class="key-group" aria-label="Arrow keys"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span>
+              </dd>
+            </div>
+            <div class="key-row">
+              <dt>Attack</dt>
+              <dd><kbd>J</kbd><span class="key-alt">or</span><kbd class="wide-key">Space</kbd></dd>
+            </div>
+          </dl>
+          <p>Tap in rhythm or hold attack for three swings and a two-hit finisher. Dodge the amber strike zones.</p>
+        </section>
+        <button class="reset-button" type="button" id="reset"><span aria-hidden="true">↻</span> Restart trial <kbd>R</kbd></button>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
