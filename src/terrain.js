@@ -396,26 +396,16 @@
     }
   }
 
-  function buildFloor() {
-    const canvas = document.createElement("canvas");
-    canvas.width = WIDTH * FLOOR_SCALE;
-    canvas.height = HEIGHT * FLOOR_SCALE;
-    const ctx = canvas.getContext("2d");
-    ctx.scale(FLOOR_SCALE, FLOOR_SCALE);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
+  function mossCourt(ctx) {
     forest(ctx);
     court(ctx);
     ring(ctx, 240, 150);
     gate(ctx);
     borderPlants(ctx);
     for (const [x, y] of BRAZIERS) brazierBase(ctx, x, y);
-    return canvas;
   }
 
-  function draw(ctx, time) {
-    if (!floor) floor = buildFloor();
-    ctx.drawImage(floor, 0, 0, WIDTH, HEIGHT);
+  function mossLights(ctx, time) {
     for (const [x, y] of BRAZIERS) lightBrazier(ctx, x, y, time);
     for (const [x, y, phase] of [[44, 123, 0.8], [95, 223, 1.7], [417, 210, 2.5], [436, 130, 3.3], [108, 68, 4.1]]) {
       const pulse = Math.sin(time * 1.7 + phase);
@@ -424,6 +414,166 @@
           x + Math.round(Math.sin(time * 0.87 + phase) * 5), y + Math.round(pulse * 4), 1, 1);
       }
     }
+  }
+
+  function stoneFloor(ctx, { rim, mortar, tiles, edge, width, height }) {
+    path(ctx, COURT);
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.save();
+    ctx.clip();
+    rect(ctx, mortar, 0, 0, WIDTH, HEIGHT);
+    const random = seededRandom();
+    for (let y = 51, row = 0; y < 243; y += height, row++) {
+      for (let x = 36 - (row % 2) * width / 2; x < 428; x += width) {
+        const color = tiles[Math.floor(random() * tiles.length)];
+        const right = x + width - 2;
+        const bottom = y + height - 2;
+        polygon(ctx, color, [[x + 2, y], [right - 2, y], [right, y + 2], [right, bottom],
+          [x + 1, bottom], [x, bottom - 2], [x, y + 2]]);
+        rect(ctx, edge, x + 4, y + 1, 7 + random() * (width - 17), 0.75);
+      }
+    }
+    const shade = ctx.createRadialGradient(229, 130, 16, 240, 146, 206);
+    shade.addColorStop(0, "#cbc8c30d");
+    shade.addColorStop(1, "#0c171c29");
+    rect(ctx, shade, 0, 0, WIDTH, HEIGHT);
+    ctx.restore();
+    path(ctx, COURT);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  function cloisterArch(ctx, x, base) {
+    ctx.beginPath();
+    ctx.moveTo(x - 28, base);
+    ctx.lineTo(x - 28, base - 20);
+    ctx.quadraticCurveTo(x - 28, base - 42, x, base - 50);
+    ctx.quadraticCurveTo(x + 28, base - 42, x + 28, base - 20);
+    ctx.lineTo(x + 28, base);
+    ctx.strokeStyle = "#233b47";
+    ctx.lineWidth = 11;
+    ctx.stroke();
+    ctx.strokeStyle = "#4d6671";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    for (const pier of [x - 28, x + 28]) {
+      rect(ctx, "#536b74", pier - 4, base - 19, 8, 18);
+      rect(ctx, "#344c58", pier - 2, base - 16, 5, 15);
+      rect(ctx, "#3d5865", pier - 7, base - 2, 14, 5);
+      rect(ctx, "#45637370", pier - 3, base + 3, 6, 22);
+    }
+  }
+
+  function floodedCloister(ctx) {
+    const water = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    water.addColorStop(0, "#182a34");
+    water.addColorStop(0.46, "#2c5260");
+    water.addColorStop(1, "#192f3a");
+    rect(ctx, water, 0, 0, WIDTH, HEIGHT);
+
+    for (const [x, base] of [[29, 71], [99, 63], [169, 59], [240, 58], [311, 59], [381, 63], [451, 71]]) {
+      cloisterArch(ctx, x, base);
+    }
+    const random = seededRandom();
+    for (let i = 0; i < 310; i++) {
+      const x = random() * WIDTH;
+      const y = 64 + random() * 205;
+      const length = 4 + random() * 18;
+      rect(ctx, i % 6 === 0 ? "#9cc6c025" : "#4c788360", x, y, length, 0.75);
+    }
+    polygon(ctx, "#344852", [[217, 55], [221, 47], [262, 47], [271, 55]]);
+    polygon(ctx, "#344852", [[207, 234], [277, 234], [285, 263], [198, 263]]);
+    for (const y of [241, 249, 257]) rect(ctx, "#526c76", 210, y, 65, 1);
+
+    stoneFloor(ctx, { rim: "#263c48", mortar: "#37474f", edge: "#61727a", width: 38, height: 13,
+      tiles: ["#46565e", "#47565d", "#4c5b62", "#4a585e", "#495960"] });
+    line(ctx, "#566b72", [[205, 147], [240, 131], [275, 147], [240, 163], [205, 147]]);
+    line(ctx, "#596e72", [[219, 147], [240, 138], [261, 147], [240, 156], [219, 147]]);
+  }
+
+  function furnaceWindow(ctx, x, y) {
+    const glow = ctx.createRadialGradient(x, y + 1, 2, x, y + 1, 46);
+    glow.addColorStop(0, "#b0653b80");
+    glow.addColorStop(1, "#b0653b00");
+    rect(ctx, glow, x - 46, y - 46, 92, 92);
+    rect(ctx, "#15171d", x - 23, y - 16, 46, 32);
+    rect(ctx, "#62534d", x - 20, y - 15, 40, 28);
+    const coals = ctx.createLinearGradient(x, y - 11, x, y + 11);
+    coals.addColorStop(0, "#4c2b28");
+    coals.addColorStop(0.7, "#9e4c34");
+    coals.addColorStop(1, "#d2854e");
+    rect(ctx, coals, x - 17, y - 12, 34, 23);
+    for (let column = x - 13; column < x + 16; column += 7) {
+      rect(ctx, "#30282a", column, y - 12, 2, 23);
+    }
+    rect(ctx, "#2d2830", x - 21, y + 11, 42, 5);
+    rect(ctx, "#756154", x - 21, y + 11, 42, 1);
+  }
+
+  function lanternFoundry(ctx) {
+    const stone = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    stone.addColorStop(0, "#22232a");
+    stone.addColorStop(0.54, "#332b2d");
+    stone.addColorStop(1, "#25242a");
+    rect(ctx, stone, 0, 0, WIDTH, HEIGHT);
+
+    for (const x of [36, 137, 240, 343, 444]) furnaceWindow(ctx, x, 31);
+    for (const x of [4, 86, 188, 291, 394, 476]) {
+      polygon(ctx, "#2d2d34", [[x - 7, 0], [x + 7, 0], [x + 11, 50], [x + 8, 65], [x - 11, 65], [x - 10, 51]]);
+      line(ctx, "#514e52", [[x - 5, 0], [x - 7, 50], [x - 8, 62]], 2);
+      rect(ctx, "#656062", x - 3, 44, 3, 2);
+      rect(ctx, "#171a20", x - 13, 61, 25, 4);
+    }
+    for (const [x, y] of [[26, 113], [445, 112], [25, 216], [452, 215]]) furnaceWindow(ctx, x, y);
+    for (const x of [10, 468]) {
+      line(ctx, "#58403c", [[x, 61], [x, 198], [x + (x < 240 ? 21 : -21), 246]], 7);
+      line(ctx, "#844a3b", [[x, 61], [x, 198], [x + (x < 240 ? 21 : -21), 246]], 1.5);
+    }
+    polygon(ctx, "#3c3438", [[212, 56], [213, 45], [266, 45], [273, 56]]);
+    polygon(ctx, "#3c3438", [[204, 232], [279, 232], [287, 265], [196, 265]]);
+    for (const y of [242, 248, 254, 260]) rect(ctx, "#5f5351", 208, y, 65, 1);
+
+    stoneFloor(ctx, { rim: "#29282e", mortar: "#3a3a40", edge: "#67656a", width: 66, height: 24,
+      tiles: ["#48484d", "#4c4b4e", "#4d4e52", "#49494d", "#4b4a50"] });
+    for (const y of [131, 162]) {
+      line(ctx, "#53545a", [[198, y], [282, y]]);
+      for (const x of [201, 240, 279]) rect(ctx, "#626064", x - 1, y - 1, 2, 2);
+    }
+  }
+
+  function foundryEmbers(ctx, time) {
+    for (const [x, y, offset] of [[22, 116, 6], [35, 119, 25], [444, 115, 15], [456, 218, 42], [20, 220, 37]]) {
+      const rise = (time * 11 + offset) % 46;
+      if (rise < 25) rect(ctx, rise < 13 ? "#ce8554" : "#8c5647", x + Math.sin(rise * 0.16) * 3, y - rise, 1, 1);
+    }
+  }
+
+  const themes = {
+    "moss-court": { build: mossCourt, animate: mossLights },
+    "flooded-cloister": { build: floodedCloister },
+    "lantern-foundry": { build: lanternFoundry, animate: foundryEmbers }
+  };
+
+  function buildFloor(build) {
+    const canvas = document.createElement("canvas");
+    canvas.width = WIDTH * FLOOR_SCALE;
+    canvas.height = HEIGHT * FLOOR_SCALE;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(FLOOR_SCALE, FLOOR_SCALE);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    build(ctx);
+    return canvas;
+  }
+
+  function draw(ctx, time, theme = "moss-court") {
+    const scenery = Object.hasOwn(themes, theme) ? themes[theme] : themes["moss-court"];
+    if (floor?.scenery !== scenery) floor = { scenery, canvas: buildFloor(scenery.build) };
+    ctx.drawImage(floor.canvas, 0, 0, WIDTH, HEIGHT);
+    scenery.animate?.(ctx, time);
   }
 
   window.ArenaTerrain = { draw };

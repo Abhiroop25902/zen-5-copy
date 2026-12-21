@@ -23,6 +23,8 @@ function setup() {
       this.hasPointerCapture = id => captures.has(id);
       this.releasePointerCapture = id => captures.delete(id);
     }
+
+    contains(node) { return node === this; }
   }
 
   const window = new EventTarget();
@@ -32,6 +34,7 @@ function setup() {
   const thumb = new Element({ width: 22 });
   const buttons = { attack: new Element(), rush: new Element(), bell: new Element() };
   const screen = new Element();
+  screen.dataset = { mode: "play" };
   const nodes = {
     screen, "move-zone": moveZone, joystick, "joystick-thumb": thumb,
     "touch-attack": buttons.attack, "touch-rush": buttons.rush, "touch-bell": buttons.bell
@@ -45,14 +48,16 @@ function setup() {
   };
   const modes = [];
   runInNewContext(source, { window, document, navigator: { getGamepads: () => [pad] }, HTMLButtonElement: Element });
-  const input = window.ArenaInput.create({ onModeChange: mode => modes.push(mode) });
+  const input = window.ArenaInput.create({ onModeChange: (mode, family) => modes.push({ mode, family }) });
 
-  function dispatch(node, type, { target, ...fields }) {
+  function dispatch(node, type, { target, timeStamp, ...fields }) {
     const event = new Event(type, { cancelable: true });
     Object.defineProperty(event, "isTrusted", { value: true });
     if (target) Object.defineProperty(event, "target", { value: target });
+    if (timeStamp !== undefined) Object.defineProperty(event, "timeStamp", { value: timeStamp });
     Object.assign(event, fields);
     node.dispatchEvent(event);
+    return event;
   }
 
   function pointer(target, type, id, x, y, details = {}) {
@@ -62,8 +67,10 @@ function setup() {
   }
 
   const key = (type, code, fields) => dispatch(window, type, { code, ...fields });
-  const mode = () => modes.at(-1) ?? null;
-  return { input, key, pointer, moveZone, joystick, thumb, buttons, pad, mode };
+  const touch = (type, targets) => dispatch(document, type, { touches: targets.map(target => ({ target })) });
+  const mode = () => modes.at(-1)?.mode ?? null;
+  const controllerFamily = () => modes.at(-1)?.family;
+  return { input, key, touch, pointer, moveZone, joystick, thumb, buttons, pad, mode, controllerFamily, screen };
 }
 
 test("the floating stick anchors at the first movement touch and stays independent of combat", () => {
@@ -181,4 +188,89 @@ test("Continue and movement require fresh controller input after clearing held s
   pad.connected = true;
   assert.equal(input.read().confirmPressed, false);
   assert.equal(mode(), null);
+});
+
+test("Dodge requires fresh directional flicks and survives an ordinary thumb lift", () => {
+  const { input, pointer, moveZone } = setup();
+  const stick = (type, x, timeStamp, id = 1) => pointer(moveZone, type, id, x, 100, { timeStamp });
+  stick("pointerdown", 100, 1);
+  stick("pointermove", 120, 30);
+  stick("pointermove", 125, 60);
+  assert.equal(input.read().dodgeDirection, null);
+  stick("pointermove", 101, 100);
+  stick("pointermove", 130, 130);
+  assert.equal(input.read().dodgeDirection.x, 1);
+  assert.equal(input.read().dodgeDirection, null);
+
+  stick("pointermove", 100, 150);
+  stick("pointermove", 76, 180);
+  stick("pointerup", 76, 200);
+  stick("pointerdown", 140, 210, 2);
+  stick("pointermove", 115, 240, 2);
+  assert.equal(input.read().dodgeDirection.x, -1);
+});
+
+test("a slow or mismatched flick pair and cancelled movement leave no Dodge edge", () => {
+  const { input, pointer, moveZone } = setup();
+  const stick = (type, x, timeStamp, id = 1) => pointer(moveZone, type, id, x, 100, { timeStamp });
+  stick("pointerdown", 100, 1);
+  stick("pointermove", 125, 30);
+  stick("pointermove", 100, 60);
+  stick("pointermove", 125, 400);
+  assert.equal(input.read().dodgeDirection, null);
+  stick("pointermove", 100, 410);
+  stick("pointermove", 75, 440);
+  assert.equal(input.read().dodgeDirection, null);
+  stick("pointermove", 100, 460);
+  stick("pointermove", 75, 485);
+  stick("pointercancel", 75, 495);
+  assert.equal(input.read().dodgeDirection, null);
+  stick("pointerdown", 100, 500, 2);
+  stick("pointermove", 75, 540, 2);
+  assert.equal(input.read().dodgeDirection, null);
+  input.clear();
+  stick("pointerdown", 100, 560, 3);
+  stick("pointermove", 75, 580, 3);
+  assert.equal(input.read().dodgeDirection, null);
+});
+
+test("pinch prevention is limited to two or more touches involving active gameplay", () => {
+  const { touch, buttons, moveZone, screen } = setup();
+  assert.equal(touch("touchstart", [buttons.attack]).defaultPrevented, false);
+  assert.equal(touch("touchstart", [moveZone, buttons.attack]).defaultPrevented, true);
+  assert.equal(touch("touchmove", [buttons.attack, moveZone]).defaultPrevented, true);
+  assert.equal(touch("touchmove", [screen, screen]).defaultPrevented, false);
+  screen.dataset.mode = "paused";
+  assert.equal(touch("touchstart", [moveZone, buttons.attack]).defaultPrevented, false);
+});
+
+test("difficulty navigation stays native and pause and controller labels follow fresh input", () => {
+  const { input, key, pad, mode, controllerFamily } = setup();
+  const radio = { name: "difficulty" };
+  assert.equal(key("keydown", "ArrowRight", { target: radio }).defaultPrevented, false);
+  assert.equal(input.read().x, 0);
+  assert.equal(key("keydown", "Space", { target: radio }).defaultPrevented, false);
+  assert.equal(input.read().attackPressed, false);
+
+  key("keydown", "KeyP");
+  assert.equal(input.read().pausePressed, true);
+  assert.equal(input.read().pausePressed, false);
+  key("keydown", "KeyP", { repeat: true });
+  assert.equal(input.read().pausePressed, false);
+
+  for (const [id, expected] of [["Xbox Wireless Controller", "xbox"], ["054c-0ce6 Wireless Controller", "playstation"], ["Wireless Controller", "generic"]]) {
+    pad.connected = false;
+    input.read();
+    pad.id = id;
+    pad.buttons[9].pressed = false;
+    pad.connected = true;
+    input.read();
+    assert.equal(mode(), "keyboard");
+    pad.buttons[9].pressed = true;
+    const first = input.read();
+    assert.equal(first.pausePressed, true);
+    assert.equal(first.confirmPressed, true);
+    assert.equal(controllerFamily(), expected);
+    assert.equal(input.read().pausePressed, false);
+  }
 });

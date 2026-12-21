@@ -2,6 +2,22 @@
 
 This project was built entirely using Skydive as a test of its capabilities. Skydive operated the Codex development session and set up the GitHub push and GitHub Pages, handling the project end to end while I watched and refined it. It watched Zenonia 5 videos and adjusted their playback speed to study the game's animation style and voices, aiming to make both similar to the original game.
 
+# Current release and future roadmap
+
+The Briar Stair expands the tower to 15 floors with three difficulty levels, three themed arenas, bosses on Floors 5, 10, and 15, and scored floor retries. Continue resets skill cooldowns. The earlier sections below preserve the previous milestone and session notes.
+
+- Add a second playable class alongside the Paladin, with its role, equipment, and score treatment decided during that milestone.
+- Expand to 100 floors across 20 five-floor tiers, ending in an obsidian hell arena on Floors 96–100 and a demon incarnate guarding Floor 100. Grow boss mechanics and arena hazards along the way.
+- Add backend saves for run progression and recovery across sessions and devices. Design identity and save checkpoints with that work.
+- Add verified online leaderboards with separate Easy, Medium, and Hard boards and scoring-rule versions.
+- Design the gear and inventory milestone described below.
+
+# Next session
+
+1. **Fix zoom during two-thumb combat.** Page zoom still occurs on a touchscreen when the player holds the floating joystick to move and repeatedly taps Attack with the other thumb. Reproduce that sequence on a physical phone and verify the viewport scale stays steady while movement and attacks register.
+2. **Swap the touch skill buttons.** Exchange the positions of Shield Rush (dash) and Bellbreaker (area attack) in the touch layout so Shield Rush sits next to Attack. Each button should display its own cooldown after the swap.
+3. **Show Xbox and PS5 button prompts.** Use Xbox button letters for Xbox controllers and PlayStation button symbols for PS5 controllers. Match each hint to the actual button for Attack, Shield Rush, and Bellbreaker, and verify the prompts with both controller types.
+
 # Future plans
 
 1. Add random gear choices before Continue on eligible floor clears. Let the player compare, equip, or store the chosen item in an inventory. Decide how equipment persists across runs when that feature is designed.

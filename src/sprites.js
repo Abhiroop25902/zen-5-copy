@@ -231,6 +231,9 @@
     const idleHandX = sideX * 9 + dx * 5;
     const idleHandY = -12 + sideY * 3 + dy * 2;
     if (!attack) return [idleHandX, idleHandY, idleX, idleY];
+    if (attack.skill === "rush") {
+      return [sideX * 8 - dx * 3, -14 + sideY * 3, sideX * 14 - dx * 12, -23 + sideY * 5 - dy * 5];
+    }
 
     const {step, phase, angle} = attack;
     const motion = attack.skill === "bell" ? BELL_MOVE : WEAPON_MOVES[step];
@@ -333,8 +336,9 @@
     }
     ctx.translate(dx * drive + recoilX * 3 + stride * dy * .34, lift + dy * drive + recoilY * 2.9 - jump);
     ctx.rotate(dx * (drive * .045 + coil * .04) + recoilX * .085);
-    const shieldX = -dy * (10.2 - coil * 2.6) + dx * (3 + coil * 2.7) - recoilX * 1.95 + (rushing ? dx * 7 : 0);
-    const shieldY = -12.1 + dx * 5.4 + dy * 1.4 - brace * 4.7 - recoilY * 2.3 + stride * dx * .5 + (rushing ? dy * 4 : 0);
+    const shieldDrive = rushing ? 11 * Math.sin(Math.PI * swing.phase) : 0;
+    const shieldX = -dy * (10.2 - coil * 2.6) + dx * (3 + coil * 2.7) - recoilX * 1.95 + dx * shieldDrive;
+    const shieldY = -12.1 + dx * 5.4 + dy * 1.4 - brace * 4.7 - recoilY * 2.3 + stride * dx * .5 + dy * shieldDrive * .65;
     const shieldTilt = -dx * .15 + brace * .15 * turn - coil * .21 * turn;
     const projection = 1 - Math.abs(dx) * .29 + brace * .12;
     const [handX, handY, tipX, tipY] = weaponPose(dx, dy, swing);
@@ -474,12 +478,18 @@
     ctx.restore();
   }
 
-  const TOWER_FORMS = { spitter: drawSpitter, hexer: drawHexer, warden: drawArmoredFoe, keeper: drawArmoredFoe };
+  const TOWER_FORMS = {
+    spitter: drawSpitter, volleySpitter: drawSpitter, sapSower: drawSpitter,
+    hexer: drawHexer, mender: drawHexer, rootbinder: drawHexer,
+    warden: drawArmoredFoe, gateWarden: drawArmoredFoe,
+    stonebreaker: drawArmoredFoe, eliteStonebreaker: drawArmoredFoe, keeper: drawArmoredFoe
+  };
 
   function drawEnemy(ctx, x, y, {angle = Math.PI / 2, moving = false, walk = 0, time = 0,
-      flash = 0, windup = 0, strike = 0, dead = 0, variant = 0, type = "shade"} = {}) {
+      flash = 0, windup = 0, strike = 0, dead = 0, variant = 0, type = "shade",
+      bossPhase = 0, charging = false, exposed = false} = {}) {
     if (dead >= 1) return;
-    const runner = type === "runner";
+    const runner = type === "runner" || type === "twinRunner";
     const palette = runner ? RUNNER_PALETTE : SHADE_PALETTES[variant] || SHADE_PALETTES[0];
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
@@ -502,9 +512,21 @@
     ctx.scale(turn, 1);
     const drawForm = TOWER_FORMS[type];
     if (drawForm) {
-      const hover = type === "hexer" ? 4 + Math.sin(time * 4 + variant) * 2.2 : 0;
+      const hover = ["hexer", "mender", "rootbinder"].includes(type) ? 4 + Math.sin(time * 4 + variant) * 2.2 : 0;
       ctx.translate(dx * push * turn, bob + dy * push + crumple - hover);
       drawForm(ctx, {type, stride, windup, reach, bright, back, side});
+      if (type === "mender") {
+        line(ctx, "#b5f2b2", 2, [[-6, -30], [6, -30]]);
+        line(ctx, "#b5f2b2", 2, [[0, -36], [0, -24]]);
+      } else if (type === "sapSower") {
+        oval(ctx, "#dce885", 0, -28, 3, 3);
+      } else if (type === "eliteStonebreaker" || type === "volleySpitter") {
+        line(ctx, "#ffb76a", 2, [[-7, -28], [0, -33], [7, -28]]);
+      }
+      if (charging || exposed || bossPhase > 0) {
+        line(ctx, exposed ? "#f8e9a8" : charging ? "#ffb469" : "#eab9a5", 2,
+          [[-9, -39], [0, -43 - bossPhase], [9, -39]]);
+      }
       ctx.restore();
       return;
     }

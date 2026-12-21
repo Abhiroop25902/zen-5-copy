@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101813">
-  <title>Moss &amp; Mace</title>
+  <title>The Briar Stair</title>
   <link rel="stylesheet" href="style.css">
   <script src="src/terrain.js" defer></script>
   <script src="src/sprites.js" defer></script>
@@ -14,9 +14,9 @@
   <script src="src/game.js" defer></script>
 </head>
 <body>
-  <main class="playfield" id="playfield" aria-label="Moss &amp; Mace tower">
+  <main class="playfield" id="playfield" aria-label="The Briar Stair tower">
     <div class="screen" id="screen">
-      <canvas id="arena" width="960" height="540" tabindex="0" aria-label="Tower arena. Move with WASD or arrow keys. Attack with J or Space. Use Shield Rush with Q and Bellbreaker with E.">This game uses Canvas 2D.</canvas>
+      <canvas id="arena" width="960" height="540" tabindex="0" aria-label="Tower arena. Move with WASD or arrow keys. Attack with J or Space. Use Shield Rush with Q and Bellbreaker with E. Press P to pause.">This game uses Canvas 2D.</canvas>
       <div class="move-zone" id="move-zone">
         <div class="joystick" id="joystick" aria-hidden="true">
           <span class="joystick-thumb" id="joystick-thumb"></span>
@@ -31,10 +31,13 @@
           </div>
         </div>
         <div class="progress">
-          <span id="wave-label">Floor 1 / 10</span>
+          <span id="wave-label">Floor 1 / 15</span>
           <span id="enemy-count"></span>
         </div>
         <div class="tools" role="group" aria-label="Game controls">
+          <button class="toolbar-button" type="button" id="pause" aria-label="Pause" title="Pause (P)">
+            <span class="pause-icon" aria-hidden="true"></span>
+          </button>
           <button class="toolbar-button" type="button" id="sound" aria-pressed="true" aria-label="Sound" title="Toggle sound (M)">
             <span class="speaker-icon" aria-hidden="true"></span><span id="sound-label" class="visually-hidden">Sound on</span>
           </button>
@@ -48,6 +51,17 @@
             <span class="reset-icon" aria-hidden="true">↻</span>
           </button>
         </div>
+        <section class="boss-hud" id="boss-hud" aria-label="Boss status" hidden>
+          <div class="boss-heading">
+            <strong id="boss-name"></strong>
+            <span id="boss-status"></span>
+          </div>
+          <div class="boss-track">
+            <progress id="boss-health" max="1" value="1" aria-labelledby="boss-name"></progress>
+            <div id="boss-thresholds" aria-hidden="true"></div>
+          </div>
+          <progress id="boss-charge" max="1" value="0" aria-label="Heavy charge" hidden></progress>
+        </section>
       </div>
 
       <div class="game-notices">
@@ -56,21 +70,43 @@
       </div>
 
       <div class="combat-controls" role="group" aria-label="Combat abilities">
-        <button class="action-button skill-button" id="touch-rush" type="button" aria-label="Shield Rush" aria-describedby="rush-binding rush-status" title="Shield Rush (Q)">
-          <span>Shield Rush</span>
-          <kbd class="action-binding" id="rush-binding">Q</kbd>
-          <span class="ability-status" id="rush-status">Ready</span>
-        </button>
         <button class="action-button skill-button" id="touch-bell" type="button" aria-label="Bellbreaker" aria-describedby="bell-binding bell-status" title="Bellbreaker (E)">
           <span>Bell<wbr>breaker</span>
           <kbd class="action-binding" id="bell-binding">E</kbd>
           <span class="ability-status" id="bell-status">Ready</span>
+        </button>
+        <button class="action-button skill-button" id="touch-rush" type="button" aria-label="Shield Rush" aria-describedby="rush-binding rush-status" title="Shield Rush (Q)">
+          <span>Shield Rush</span>
+          <kbd class="action-binding" id="rush-binding">Q</kbd>
+          <span class="ability-status" id="rush-status">Ready</span>
         </button>
         <button class="action-button attack-button" id="touch-attack" type="button" aria-label="Attack" aria-describedby="attack-binding" title="Attack (J / Space)">
           <span>Attack</span>
           <kbd class="action-binding" id="attack-binding">J / Space</kbd>
         </button>
       </div>
+
+      <section class="outcome" id="start-panel" aria-labelledby="start-title" hidden>
+        <div class="outcome-card start-card">
+          <h1 id="start-title">The Briar Stair</h1>
+          <fieldset class="difficulty">
+            <legend>Difficulty</legend>
+            <div class="difficulty-options">
+              <label><input type="radio" name="difficulty" id="difficulty-easy" value="easy"><span>Easy</span></label>
+              <label><input type="radio" name="difficulty" id="difficulty-medium" value="medium" checked><span>Medium</span></label>
+              <label><input type="radio" name="difficulty" id="difficulty-hard" value="hard"><span>Hard</span></label>
+            </div>
+          </fieldset>
+          <button class="primary-button" id="start-game" type="button">Start Game</button>
+        </div>
+      </section>
+
+      <section class="outcome" id="pause-panel" aria-labelledby="pause-title" hidden>
+        <div class="outcome-card start-card">
+          <h1 id="pause-title">Paused</h1>
+          <button class="primary-button" id="resume" type="button">Resume</button>
+        </div>
+      </section>
 
       <section class="outcome" id="clear-panel" aria-labelledby="clear-title" hidden>
         <div class="outcome-card">
@@ -84,13 +120,17 @@
         <div class="outcome-card">
           <h1 id="outcome-title"></h1>
           <p id="outcome-copy"></p>
+          <p id="result-difficulty"></p>
           <dl class="score-summary" id="score-summary">
             <div><dt>Run score</dt><dd id="result-score"></dd></div>
             <div><dt>Personal best</dt><dd id="result-best"></dd></div>
           </dl>
+          <dl class="score-summary" id="legacy-score-summary" hidden>
+            <div><dt>10-floor best</dt><dd id="result-legacy-best"></dd></div>
+          </dl>
           <div class="outcome-actions">
-            <button class="secondary-button" id="retry" type="button">Retry floor (Practice)</button>
-            <button class="primary-button" id="replay" type="button">Reset to Floor 1</button>
+            <button class="secondary-button" id="retry" type="button">Retry current floor</button>
+            <button class="primary-button" id="replay" type="button">Play Again</button>
           </div>
         </div>
       </section>
