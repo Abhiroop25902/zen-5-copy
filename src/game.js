@@ -4,6 +4,7 @@
   const canvas = document.getElementById("arena");
   const ctx = canvas.getContext("2d", { alpha: false });
   const { drawPlayer, drawEnemy, drawSwing } = window.ArenaSprites;
+  const { floors, enemyTypes, skills, playerStats, floorPoints, resolveDamage } = window.ArenaTower;
   const terrain = window.ArenaTerrain;
   const arenaAudio = window.ArenaAudio;
   ctx.scale(canvas.width / 480, canvas.height / 270);
@@ -12,20 +13,26 @@
   const healthValue = get("health-value");
   const healthMeter = get("health-meter");
   const healthFill = get("health-fill");
-  const waveLabel = get("wave-label");
-  const waveNotice = get("wave-notice");
-  const waveSteps = [...document.querySelectorAll(".wave-step")];
+  const floorLabel = get("wave-label");
+  const floorNotice = get("wave-notice");
   const enemyCount = get("enemy-count");
   const outcome = get("outcome");
+  const clearPanel = get("clear-panel");
+  const continueButton = get("continue-floor");
+  const retryButton = get("retry");
+  const replayButton = get("replay");
   const playfield = get("playfield");
   const fullscreen = get("fullscreen");
   const sound = get("sound");
+  const audioUnlock = get("audio-unlock");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const view = { x: 240, y: 147, radiusX: 175, radiusY: 87 };
   const groundY = 0.78;
   const playerSpeed = 101;
   const riseStep = 3;
   const landStep = 4;
+  const clearHeal = 18;
+  const bestScoreKey = "moss-and-mace-tower-v1-best";
   const attacks = [
     { duration: 0.29, contact: 0.36, wind: 0.20, range: 33, halfAngle: 0.83, damage: 8,
       push: 46, advance: 6, pause: 0.028, sound: "sweep", impact: "impact" },
@@ -38,35 +45,41 @@
     { duration: 0.35, contact: 0.16, wind: 0.02, range: 42, halfAngle: 1.22, damage: 22,
       push: 104, advance: 6, pause: 0.054, sound: "downstroke", impact: "slam" }
   ];
-  const waves = [
-    { health: 30, speed: 36, positions: [[308, 149], [232, 104]] },
-    { health: 45, speed: 40, positions: [[149, 108], [328, 117], [289, 202]] },
-    { health: 54, speed: 45, positions: [[124, 146], [182, 89], [342, 103], [360, 192]] }
-  ];
-  const enemyAttacks = [
-    { setup: 20, reach: 25, halfAngle: 0.94, windup: 0.32, recovery: 0.65, leap: 24, damage: 12, tell: "shadeTell", sound: "bite" },
-    { setup: 29, reach: 36, halfAngle: 0.52, windup: 0.55, recovery: 0.90, leap: 82, damage: 16, tell: "lungeTell", sound: "lunge" }
-  ];
+  const enemyAttacks = {
+    bite: { setup: 20, reach: 25, halfAngle: 0.94, windup: 0.32, recovery: 0.72,
+      leap: 24, damage: 10, tell: "shadeTell", sound: "bite" },
+    lunge: { setup: 29, reach: 39, halfAngle: 0.52, windup: 0.55, recovery: 0.97,
+      leap: 82, damage: 14, tell: "lungeTell", sound: "lunge" },
+    spit: { setup: 128, reach: 150, lane: 8, windup: 0.72, recovery: 1.52,
+      keepAway: 58, damage: 11, tell: "shadeTell", sound: "spit" },
+    charge: { setup: 80, reach: 92, lane: 14, windup: 0.86, recovery: 1.55,
+      damage: 19, tell: "lungeTell", sound: "rush" },
+    hex: { setup: 160, radius: 23, windup: 1.02, recovery: 1.84,
+      keepAway: 65, damage: 17, tell: "lungeTell", sound: "hex" }
+  };
+  const skillAttacks = {
+    rush: { ...skills.rush, step: 0, wind: 0.12, contact: 0.69, advance: skills.rush.reach - 15,
+      pause: 0.038, sound: "rush", impact: "riseImpact" },
+    bell: { ...skills.bell, step: 2, wind: 0.24, contact: 0.57, advance: 0,
+      pause: 0.060, sound: "drive", impact: "bell" }
+  };
   const approaches = [0, 0, -0.95, 0.95, -1.65, 1.65];
   const hurtDuration = 0.29;
   const enemyStrikeDuration = 0.18;
-  const directions = {
-    KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
-    KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right"
-  };
-  const attackKeys = new Set(["KeyJ", "Space"]);
-  const down = new Set();
-  const pointers = new Map();
-  const touchButtons = [...document.querySelectorAll("[data-direction], #touch-attack")];
-
-  let player, enemies, particles, numbers, wave, nextWave, mode, engaged;
+  let run, player, enemies, projectiles, rings, particles, numbers, engaged;
   let time, announcement, hitPause, shake, attackBuffer, lastTimestamp;
+  let randomSeed;
+  let controllerNeedsAudio = false;
+  let bestScore = 0;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-  const randomBetween = (min, max) => min + Math.random() * (max - min);
-  const pressed = direction => [...down].some(key => directions[key] === direction)
-    || [...pointers.values()].some(action => action === direction);
-  const holdingAttack = () => [...down].some(key => attackKeys.has(key))
-    || [...pointers.values()].includes("attack");
+
+  // Combat owns its random stream so drawing extra sparks cannot affect a hit or a retry.
+  function combatRandom() {
+    randomSeed = (Math.imul(randomSeed, 1664525) + 1013904223) >>> 0;
+    return randomSeed / 0x100000000;
+  }
+
+  const randomBetween = (min, max) => min + combatRandom() * (max - min);
 
   function constrain(actor) {
     const x = (actor.x - view.x) / view.radiusX;
@@ -78,83 +91,171 @@
     }
   }
 
-  function spawnWave(index) {
-    const { health, speed, positions } = waves[index];
-    enemies = positions.map(([x, y], i) => ({
-      x, y, health, maxHealth: health, speed: speed * randomBetween(0.90, 1.10),
-      angle: Math.atan2(player.y - y, player.x - x), variant: (i + index) % 3,
-      walk: 0, moving: false, windup: 0, strike: 0, stun: 0, flash: 0, vx: 0, vy: 0, dead: 0,
-      cooldown: 0.48 + i * 0.24, attackType: Math.floor(randomBetween(0, enemyAttacks.length)),
-      decision: randomBetween(0.16, 0.40), approach: 0
-    }));
+  function spawnEnemies() {
+    enemies = floors[run.floor].spawns.map(({ type, x, y }, i) => {
+      const { health, speed, attacks: moves, frontalArmor } = enemyTypes[type];
+      return {
+        type, x, y, health, maxHealth: health, speed: speed * randomBetween(0.94, 1.06), moves, frontalArmor,
+        angle: Math.atan2((player.y - y) / groundY, player.x - x), variant: (i + run.floor) % 3,
+        walk: 0, moving: false, windup: 0, strike: 0, stun: 0, flash: 0, vx: 0, vy: 0, dead: 0,
+        cooldown: 0.48 + i * 0.24, moveIndex: 0, attackType: moves[0],
+        decision: randomBetween(0.16, 0.40), approach: 0
+      };
+    });
+  }
+
+  function enterFloor(entry) {
+    input.clear();
+    run.entry = { ...entry, cooldowns: { ...entry.cooldowns } };
+    randomSeed = entry.seed;
+    player = {
+      x: 211, y: 158, health: entry.health, cooldowns: { ...entry.cooldowns },
+      angle: 0, walkAngle: 0, horizontal: true, walk: 0, moving: false, speed: 0,
+      attack: null, previousStep: -1, comboWindow: 0, flash: 0, immune: 0, hurt: null
+    };
+    run.mode = "play";
+    run.elapsed = 0;
+    engaged = false;
+    time = announcement = hitPause = shake = attackBuffer = 0;
+    lastTimestamp = undefined;
+    projectiles = [];
+    rings = [];
+    particles = [];
+    numbers = [];
+    floorNotice.hidden = clearPanel.hidden = outcome.hidden = true;
+    spawnEnemies();
+    updateHud();
+    updateCooldowns();
   }
 
   function reset() {
-    clearInput();
-    player = {
-      x: 211, y: 158, health: 100, angle: 0, horizontal: true, walk: 0, moving: false,
-      attack: null, previousStep: -1, comboWindow: 0, flash: 0, immune: 0, hurt: null
-    };
-    wave = 0;
-    mode = "play";
-    engaged = false;
-    nextWave = 0;
-    time = announcement = hitPause = shake = attackBuffer = 0;
-    lastTimestamp = undefined;
-    particles = [];
-    numbers = [];
-    waveNotice.hidden = outcome.hidden = true;
-    spawnWave(wave);
-    updateHud();
+    run = { floor: 0, score: 0, practice: false };
+    enterFloor({ health: playerStats.maxHealth, cooldowns: { rush: 0, bell: 0 }, seed: Math.random() * 0x100000000 >>> 0 });
   }
 
   function updateHud() {
-    healthValue.textContent = player.health + " / 100";
+    healthValue.textContent = player.health + " / " + playerStats.maxHealth;
     healthMeter.setAttribute("aria-valuenow", player.health);
-    healthMeter.classList.toggle("low", player.health <= 30);
-    healthFill.style.width = player.health + "%";
+    const healthPercent = 100 * player.health / playerStats.maxHealth;
+    healthMeter.classList.toggle("low", healthPercent <= 30);
+    healthFill.style.width = healthPercent + "%";
     const left = enemies.filter(enemy => enemy.health > 0).length;
-    waveLabel.textContent = "Wave " + (wave + 1) + " / " + waves.length;
-    enemyCount.textContent = left === 1 ? "1 shade remaining" : left + " shades remaining";
-    waveSteps.forEach((step, index) => {
-      step.classList.toggle("current", index === wave && mode === "play" && left > 0);
-      step.classList.toggle("done", index < wave || index === wave && left === 0);
-      if (index === wave && mode === "play" && left > 0) step.setAttribute("aria-current", "step");
-      else step.removeAttribute("aria-current");
-    });
+    floorLabel.textContent = `Floor ${run.floor + 1} / ${floors.length}${run.practice ? " · Practice" : ""}`;
+    enemyCount.textContent = left === 1 ? "1 foe remaining" : left + " foes remaining";
+  }
+
+  function updateCooldowns() {
+    for (const skill of ["rush", "bell"]) {
+      const remaining = player.cooldowns[skill];
+      const status = get(skill + "-status");
+      const text = remaining > 0 ? Math.ceil(remaining) + "s" : "Ready";
+      if (status.textContent !== text) status.textContent = text;
+      get("touch-" + skill).classList.toggle("cooldown", remaining > 0);
+    }
   }
 
   function announce(message, duration) {
     announcement = duration;
-    waveNotice.textContent = message;
-    waveNotice.hidden = false;
+    floorNotice.textContent = message;
+    floorNotice.hidden = false;
   }
 
-  function finish(won) {
-    mode = won ? "won" : "lost";
+  function stopCombat() {
+    input.clear();
     attackBuffer = 0;
     player.moving = false;
     player.attack = null;
-    waveNotice.hidden = true;
-    get("outcome-title").textContent = won ? "Court cleared" : "The Paladin fell";
-    get("outcome-copy").textContent = won ? "All nine shades defeated." : "Restart the trial and try again.";
+    projectiles = [];
+    floorNotice.hidden = true;
+  }
+
+  function finish(won) {
+    run.mode = won ? "won" : "lost";
+    stopCombat();
+    try {
+      const stored = Number(localStorage.getItem(bestScoreKey));
+      if (Number.isSafeInteger(stored)) bestScore = Math.max(bestScore, stored);
+    } catch {
+      // The current session still keeps its best score.
+    }
+    const newBest = !run.practice && run.score > bestScore;
+    if (newBest) {
+      bestScore = run.score;
+      try {
+        localStorage.setItem(bestScoreKey, String(bestScore));
+      } catch {
+        // Keep the best in memory when storage is unavailable.
+      }
+    }
+    get("outcome-title").textContent = won ? "Tower cleared" : "The Paladin fell";
+    get("outcome-copy").textContent = run.practice ? `Practice · Floor ${run.floor + 1}`
+      : `${won ? "10 floors cleared" : `Defeated on Floor ${run.floor + 1}`}${newBest ? " · New personal best" : ""}`;
+    get("score-summary").hidden = run.practice;
+    get("result-score").textContent = run.score.toLocaleString();
+    get("result-best").textContent = bestScore.toLocaleString();
+    retryButton.hidden = won;
+    retryButton.textContent = `Retry Floor ${run.floor + 1} · Practice`;
     outcome.hidden = false;
-    get("replay").focus({ preventScroll: true });
+    (won ? replayButton : retryButton).focus({ preventScroll: true });
     updateHud();
   }
 
-  async function toggleSound() {
-    const enabled = await arenaAudio.toggle();
-    const changed = sound.getAttribute("aria-pressed") !== String(enabled);
-    sound.setAttribute("aria-pressed", String(enabled));
-    get("sound-label").textContent = enabled ? "Sound on" : "Sound off";
-    if (enabled && changed) arenaAudio.play("wave");
+  function clearFloor() {
+    if (!run.practice) run.score += floorPoints(run.elapsed, floors[run.floor].timeBudget, player.health, playerStats.maxHealth);
+    arenaAudio.play("wave");
+    if (run.floor === floors.length - 1) {
+      finish(true);
+      return;
+    }
+    run.mode = "clear";
+    stopCombat();
+    const healed = Math.min(clearHeal, playerStats.maxHealth - player.health);
+    player.health += healed;
+    get("clear-title").textContent = `Floor ${run.floor + 1} cleared`;
+    get("clear-copy").textContent = healed ? `+${healed} health` : "Full health";
+    clearPanel.hidden = false;
+    continueButton.focus({ preventScroll: true });
+    updateHud();
+  }
+
+  function advanceFloor() {
+    if (run.mode !== "clear") return;
+    run.floor++;
+    enterFloor({ health: player.health, cooldowns: player.cooldowns, seed: randomSeed });
+    announce(floors[run.floor].name, 1.25);
+    canvas.focus({ preventScroll: true });
+  }
+
+  function retryFloor() {
+    if (run.mode !== "lost") return;
+    run.practice = true;
+    enterFloor(run.entry);
+    canvas.focus({ preventScroll: true });
+  }
+
+  function updateSound() {
+    sound.setAttribute("aria-pressed", String(arenaAudio.enabled));
+    get("sound-label").textContent = arenaAudio.enabled ? "Sound on" : "Sound off";
+    audioUnlock.hidden = !controllerNeedsAudio || !arenaAudio.enabled || arenaAudio.ready;
+  }
+
+  function unlockSound() {
+    arenaAudio.unlock().then(updateSound);
+  }
+
+  function toggleSound() {
+    arenaAudio.toggle().then(() => {
+      updateSound();
+      if (arenaAudio.enabled) arenaAudio.play("wave");
+    });
+    updateSound();
   }
 
   function spawnSparks(x, y, angle, count, kind) {
     const palettes = {
       hit: ["#fff5ca", "#fbd281", "#e6a14f"],
       heavy: ["#fff9d7", "#e0f4a6", "#a5ca68"],
+      crit: ["#fff7be", "#ffd275", "#db9036"],
       hurt: ["#fff0c9", "#f79a65", "#c55242"],
       shade: ["#989a8b", "#686977", "#444152"]
     };
@@ -171,8 +272,11 @@
   }
 
   function damageNumber(actor, damage, kind) {
-    numbers.push({ x: actor.x, y: actor.y - 26, value: String(damage), life: 0.70, kind });
+    const value = kind === "crit" ? `CRIT ${damage}` : String(damage);
+    numbers.push({ x: actor.x, y: actor.y - 26, value, life: 0.70, kind });
   }
+
+  const distanceBetween = (a, b) => Math.hypot(b.x - a.x, (b.y - a.y) / groundY);
 
   function inCone(actor, target, angle, reach, halfAngle) {
     const x = target.x - actor.x;
@@ -182,42 +286,69 @@
       || x * Math.cos(angle) + y * Math.sin(angle) >= distance * Math.cos(halfAngle));
   }
 
+  function inLane(origin, target, angle, reach, halfWidth) {
+    const x = target.x - origin.x;
+    const y = (target.y - origin.y) / groundY;
+    const along = x * Math.cos(angle) + y * Math.sin(angle);
+    const across = y * Math.cos(angle) - x * Math.sin(angle);
+    return along >= -halfWidth && along <= reach && Math.abs(across) <= halfWidth;
+  }
+
   function strike(attack) {
-    const spec = attacks[attack.step];
-    const finisher = attack.step >= riseStep;
+    const spec = attack.skill ? skillAttacks[attack.skill] : attacks[attack.step];
+    const finisher = !!attack.skill || attack.step >= riseStep;
     const landing = attack.step === landStep;
-    const dx = Math.cos(attack.angle);
-    const dy = Math.sin(attack.angle);
+    const bell = attack.skill === "bell";
+    const rush = attack.skill === "rush";
+    const rushReach = rush ? distanceBetween(attack.origin, player) + 15 : 0;
+    if (bell) {
+      rings.push({ x: player.x, y: player.y, radius: spec.reach, age: 0, duration: 0.30, color: "#e5e8a6" });
+      arenaAudio.play(spec.impact);
+    }
     let hit = false;
     let defeated = false;
 
     for (const enemy of enemies) {
-      if (enemy.health <= 0 || !inCone(player, enemy, attack.angle, spec.range + 4, spec.halfAngle)) continue;
-      enemy.health = Math.max(0, enemy.health - spec.damage);
+      if (enemy.health <= 0) continue;
+      const inside = bell ? distanceBetween(player, enemy) <= spec.reach
+        : rush ? inLane(attack.origin, enemy, attack.angle, rushReach, 16)
+        : inCone(player, enemy, attack.angle, spec.range + 4, spec.halfAngle);
+      if (!inside) continue;
+      const armored = enemy.frontalArmor && (enemy.windup > 0 || enemy.cooldown === 0)
+        && inCone(enemy, player, enemy.angle, 70, 0.92);
+      const { damage, critical } = resolveDamage(spec.damage * (armored ? enemy.frontalArmor : 1), playerStats, combatRandom());
+      enemy.health = Math.max(0, enemy.health - damage);
       enemy.flash = 0.115;
-      enemy.stun = landing ? 0.31 : finisher ? 0.26 : 0.21;
-      enemy.vx = dx * spec.push + (enemy.x - player.x) * 0.65;
-      enemy.vy = dy * spec.push * groundY + (enemy.y - player.y) * 0.65;
-      enemy.windup = 0;
-      enemy.cooldown = Math.max(enemy.cooldown, 0.24);
-      const hitStyle = finisher ? "heavy" : "hit";
+      enemy.stun = spec.stagger ?? (landing ? 0.31 : finisher ? 0.26 : 0.21);
+      const angle = bell ? Math.atan2((enemy.y - player.y) / groundY, enemy.x - player.x) : attack.angle;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      if (armored && enemy.windup > 0 && !bell && enemy.health > 0) {
+        enemy.stun = 0;
+      } else {
+        enemy.vx = dx * spec.push + (enemy.x - player.x) * 0.65;
+        enemy.vy = dy * spec.push * groundY + (enemy.y - player.y) * 0.65;
+        enemy.windup = 0;
+        enemy.charge = null;
+        enemy.cooldown = Math.max(enemy.cooldown, 0.24);
+      }
+      const hitStyle = critical ? "crit" : finisher ? "heavy" : "hit";
       const sparkHeight = attack.step === riseStep ? 19 : 12;
-      spawnSparks(enemy.x - dx * 4, enemy.y - sparkHeight - dy * 4, attack.angle, finisher ? 19 : 11, hitStyle);
-      damageNumber(enemy, spec.damage, hitStyle);
+      spawnSparks(enemy.x - dx * 4, enemy.y - sparkHeight - dy * 4, angle, finisher ? 19 : 11, hitStyle);
+      damageNumber(enemy, damage, hitStyle);
       if (enemy.health === 0) {
         enemy.dead = 0.001;
-        spawnSparks(enemy.x, enemy.y - 13, attack.angle, 8, "shade");
+        spawnSparks(enemy.x, enemy.y - 13, angle, 8, "shade");
         defeated = true;
       }
       hit = true;
     }
     if (hit) {
       hitPause = spec.pause;
-      shake = landing ? 0.16 : finisher ? 0.10 : 0.067;
-      arenaAudio.play(spec.impact);
+      shake = landing || bell ? 0.16 : finisher ? 0.10 : 0.067;
+      if (!bell) arenaAudio.play(spec.impact);
       if (defeated) arenaAudio.play("shadeFall");
       updateHud();
-      if (enemies.every(enemy => enemy.health === 0)) nextWave = wave === waves.length - 1 ? 0.9 : 1.2;
     }
   }
 
@@ -231,21 +362,29 @@
     const dx = Math.cos(player.angle);
     const dy = Math.sin(player.angle);
     const angle = player.horizontal ? (dx < 0 ? Math.PI : 0) : (dy < 0 ? -Math.PI / 2 : Math.PI / 2);
-    player.angle = angle;
     player.attack = attackPose(attackStep, angle);
     player.comboWindow = 0;
     attackBuffer = 0;
   }
 
-  function updatePlayer(dt) {
-    const dx = Number(pressed("right")) - Number(pressed("left"));
-    const dy = Number(pressed("down")) - Number(pressed("up"));
-    const hasMove = Boolean(dx || dy);
-    const inputLength = Math.hypot(dx, dy) || 1;
+  function startSkill(skill) {
+    const spec = skillAttacks[skill];
+    player.attack = { skill, step: spec.step, angle: player.angle, elapsed: 0, phase: 0, contact: spec.contact,
+      origin: { x: player.x, y: player.y } };
+    player.cooldowns[skill] = spec.cooldown;
+    player.previousStep = -1;
+    player.comboWindow = attackBuffer = 0;
+  }
+
+  function updatePlayer(dt, actions) {
+    const { x: dx, y: dy } = actions;
+    player.speed = Math.hypot(dx, dy);
     player.moving = false;
     player.flash = Math.max(0, player.flash - dt);
     player.immune = Math.max(0, player.immune - dt);
     player.comboWindow = Math.max(0, player.comboWindow - dt);
+    player.cooldowns.rush = Math.max(0, player.cooldowns.rush - dt);
+    player.cooldowns.bell = Math.max(0, player.cooldowns.bell - dt);
 
     if (player.hurt) {
       const { angle, phase } = player.hurt;
@@ -261,26 +400,34 @@
       return;
     }
 
-    if (!player.attack && hasMove) {
+    if (!player.attack && player.speed > 0) {
       player.angle = Math.atan2(dy, dx);
-      if (!dy || !dx) player.horizontal = Boolean(dx);
+      const difference = player.angle - player.walkAngle;
+      const turn = Math.atan2(Math.sin(difference), Math.cos(difference));
+      if (Math.abs(turn) > Math.PI / 8 + 0.06) player.walkAngle = Math.round(player.angle / (Math.PI / 4)) * Math.PI / 4;
+      if (Math.abs(Math.abs(dx) - Math.abs(dy)) > player.speed * 0.12) player.horizontal = Math.abs(dx) > Math.abs(dy);
     }
-    if (!player.attack && (attackBuffer > 0 || holdingAttack())) startAttack();
+    if (!player.attack) {
+      if (actions.rushPressed && player.cooldowns.rush === 0) startSkill("rush");
+      else if (actions.bellPressed && player.cooldowns.bell === 0) startSkill("bell");
+      else if (attackBuffer > 0 || actions.attackHeld) startAttack();
+    }
 
     const x = player.x;
     const y = player.y;
     const attack = player.attack;
     if (attack) {
-      const spec = attacks[attack.step];
+      const spec = attack.skill ? skillAttacks[attack.skill] : attacks[attack.step];
       const previousPhase = attack.phase;
       attack.elapsed += dt;
       attack.phase = Math.min(1, attack.elapsed / spec.duration);
       // Advance only on the swing. Recovery hands steering back before the next windup.
-      const advance = spec.advance * (clamp((attack.phase - 0.12) / 0.37, 0, 1)
-        - clamp((previousPhase - 0.12) / 0.37, 0, 1));
-      const steer = attack.step !== riseStep && attack.phase > 0.67 ? 0.65 * dt * playerSpeed : 0;
-      player.x += Math.cos(attack.angle) * advance + dx / inputLength * steer;
-      player.y += (Math.sin(attack.angle) * advance + dy / inputLength * steer) * groundY;
+      const travelPhase = attack.skill === "rush" ? spec.contact - 0.12 : 0.37;
+      const advance = spec.advance * (clamp((attack.phase - 0.12) / travelPhase, 0, 1)
+        - clamp((previousPhase - 0.12) / travelPhase, 0, 1));
+      const steer = !attack.skill && attack.step !== riseStep && attack.phase > 0.67 ? 0.65 * dt * playerSpeed : 0;
+      player.x += Math.cos(attack.angle) * advance + dx * steer;
+      player.y += (Math.sin(attack.angle) * advance + dy * steer) * groundY;
       constrain(player);
       if (previousPhase < spec.wind && attack.phase >= spec.wind) arenaAudio.play(spec.sound);
       if (previousPhase < spec.contact && attack.phase >= spec.contact) strike(attack);
@@ -288,15 +435,17 @@
         if (attack.step === riseStep) {
           // The rising strike commits to the landing in the same direction.
           player.attack = attackPose(landStep, attack.angle);
+        } else if (attack.skill) {
+          player.attack = null;
         } else {
           player.previousStep = attack.step;
           player.comboWindow = 0.31;
           player.attack = null;
         }
       }
-    } else if (hasMove) {
-      player.x += dx / inputLength * playerSpeed * dt;
-      player.y += dy / inputLength * playerSpeed * groundY * dt;
+    } else if (player.speed > 0) {
+      player.x += dx * playerSpeed * dt;
+      player.y += dy * playerSpeed * groundY * dt;
       constrain(player);
     }
     const travelled = Math.hypot(player.x - x, (player.y - y) / groundY);
@@ -305,20 +454,79 @@
     attackBuffer = Math.max(0, attackBuffer - dt);
   }
 
-  function damagePlayer(enemy, spec) {
-    if (player.health === 0 || player.immune > 0
-      || !inCone(enemy, player, enemy.angle, spec.reach, spec.halfAngle)) return;
-    player.health = Math.max(0, player.health - spec.damage);
+  function damagePlayer(damage, angle) {
+    if (player.health === 0 || player.immune > 0) return false;
+    player.health = Math.max(0, player.health - damage);
     player.immune = 0.60;
     player.flash = 0.15;
-    player.hurt = { angle: enemy.angle, phase: 0 };
+    player.hurt = { angle, phase: 0 };
     player.attack = null;
     player.comboWindow = 0;
-    damageNumber(player, spec.damage, "hurt");
-    spawnSparks(player.x, player.y - 15, enemy.angle, 9, "hurt");
+    damageNumber(player, damage, "hurt");
+    spawnSparks(player.x, player.y - 15, angle, 9, "hurt");
     shake = 0.11;
     arenaAudio.play("hurt");
     updateHud();
+    return true;
+  }
+
+  function releaseEnemyAttack(enemy, spec) {
+    enemy.cooldown = spec.recovery + randomBetween(0.10, 0.30);
+    enemy.strike = enemyStrikeDuration;
+    enemy.moveIndex = (enemy.moveIndex + 1) % enemy.moves.length;
+    arenaAudio.play(spec.sound);
+
+    switch (enemy.attackType) {
+      case "spit":
+        projectiles.push({ x: enemy.x, y: enemy.y, angle: enemy.angle, left: spec.reach, damage: spec.damage });
+        break;
+      case "charge":
+        enemy.charge = { left: spec.reach, hit: false };
+        break;
+      case "hex": {
+        const target = enemy.target;
+        rings.push({ ...target, radius: spec.radius, age: 0, duration: 0.35, color: "#ed9ee9" });
+        if (distanceBetween(target, player) <= spec.radius) {
+          damagePlayer(spec.damage, Math.atan2((player.y - target.y) / groundY, player.x - target.x));
+        }
+        break;
+      }
+      default:
+        enemy.vx = Math.cos(enemy.angle) * spec.leap;
+        enemy.vy = Math.sin(enemy.angle) * spec.leap * groundY;
+        if (inCone(enemy, player, enemy.angle, spec.reach, spec.halfAngle)) damagePlayer(spec.damage, enemy.angle);
+    }
+  }
+
+  function stepCharge(enemy, dt) {
+    const charge = enemy.charge;
+    const travel = Math.min(charge.left, dt * 245);
+    const x = enemy.x;
+    const y = enemy.y;
+    enemy.x += Math.cos(enemy.angle) * travel;
+    enemy.y += Math.sin(enemy.angle) * travel * groundY;
+    constrain(enemy);
+    const moved = distanceBetween({ x, y }, enemy);
+    if (!charge.hit && distanceBetween(enemy, player) < 17) {
+      charge.hit = damagePlayer(enemyAttacks.charge.damage, enemy.angle);
+    }
+    charge.left -= travel;
+    enemy.strike = enemyStrikeDuration;
+    if (charge.left <= 0 || moved < travel * 0.25) enemy.charge = null;
+  }
+
+  function updateProjectiles(dt) {
+    for (const shot of projectiles) {
+      const travel = Math.min(shot.left, dt * 149);
+      shot.x += Math.cos(shot.angle) * travel;
+      shot.y += Math.sin(shot.angle) * travel * groundY;
+      shot.left -= travel;
+      if (distanceBetween(shot, player) < 9) {
+        damagePlayer(shot.damage, shot.angle);
+        shot.left = 0;
+      }
+    }
+    projectiles = projectiles.filter(shot => shot.left > 0);
   }
 
   function updateEnemy(enemy, dt) {
@@ -336,34 +544,33 @@
       return;
     }
     if (!engaged || player.health === 0) return;
+    if (enemy.charge) {
+      stepCharge(enemy, dt);
+      return;
+    }
     if (enemy.stun > 0) {
       enemy.stun -= dt;
       return;
     }
     enemy.cooldown = Math.max(0, enemy.cooldown - dt);
-    const spec = enemyAttacks[enemy.attackType];
     if (enemy.windup > 0) {
       enemy.windup = Math.max(0, enemy.windup - dt);
-      if (enemy.windup === 0) {
-        enemy.vx = Math.cos(enemy.angle) * spec.leap;
-        enemy.vy = Math.sin(enemy.angle) * spec.leap * groundY;
-        enemy.cooldown = spec.recovery + randomBetween(0.10, 0.50);
-        enemy.strike = enemyStrikeDuration;
-        arenaAudio.play(spec.sound);
-        damagePlayer(enemy, spec);
-        enemy.attackType = Math.floor(randomBetween(0, enemyAttacks.length));
-      }
+      if (enemy.windup === 0) releaseEnemyAttack(enemy, enemyAttacks[enemy.attackType]);
       return;
     }
 
     if (enemy.strike > 0) return;
 
+    const nextAttack = enemy.moves[enemy.moveIndex];
+    const spec = enemyAttacks[nextAttack];
     const dx = player.x - enemy.x;
     const dy = (player.y - enemy.y) / groundY;
     const distance = Math.hypot(dx, dy);
     const targetAngle = Math.atan2(dy, dx);
     if (distance <= spec.setup && enemy.cooldown === 0) {
       enemy.angle = targetAngle;
+      enemy.attackType = nextAttack;
+      if (nextAttack === "hex") enemy.target = { x: player.x, y: player.y };
       enemy.windup = spec.windup;
       arenaAudio.play(spec.tell);
       return;
@@ -372,16 +579,21 @@
     enemy.decision -= dt;
     if (enemy.decision <= 0) {
       // Pick a fresh approach instead of sending every shade straight at the player.
-      enemy.approach = approaches[Math.floor(randomBetween(0, approaches.length))];
+      const approachIndex = enemy.type === "runner" ? Math.floor(randomBetween(2, approaches.length))
+        : Math.floor(randomBetween(0, approaches.length));
+      enemy.approach = approaches[approachIndex];
       enemy.decision = randomBetween(0.23, 0.64);
     }
     const approach = distance > 110 ? enemy.approach * 0.45 : enemy.approach;
-    const circling = distance < spec.setup + 3 && enemy.cooldown > 0;
+    const range = spec.keepAway ? spec.keepAway + 25 : spec.setup + 3;
+    const circling = distance < range && enemy.cooldown > 0;
     const strideAngle = targetAngle + (circling ? Math.sign(enemy.approach || 1) * 1.75 : approach);
     const walk = enemy.speed * (circling ? 0.55 : 1) * dt;
-    enemy.angle = strideAngle;
-    enemy.x += Math.cos(strideAngle) * walk;
-    enemy.y += Math.sin(strideAngle) * walk * groundY;
+    const retreat = spec.keepAway && distance < spec.keepAway;
+    const heading = retreat ? targetAngle + Math.PI : strideAngle;
+    enemy.angle = targetAngle;
+    enemy.x += Math.cos(heading) * walk;
+    enemy.y += Math.sin(heading) * walk * groundY;
     constrain(enemy);
     enemy.moving = walk > 0.02;
     enemy.walk = (enemy.walk + walk) % (Math.PI * 2 / 0.39);
@@ -412,8 +624,9 @@
     }
   }
 
-  function update(dt) {
+  function update(dt, actions) {
     time += dt;
+    if (run.mode === "play" && actions.attackPressed) attackBuffer = 0.22;
     if (hitPause > 0) {
       hitPause -= dt;
       return;
@@ -421,31 +634,24 @@
     shake = Math.max(0, shake - dt);
     if (announcement > 0) {
       announcement -= dt;
-      if (announcement <= 0) waveNotice.hidden = true;
+      if (announcement <= 0) floorNotice.hidden = true;
     }
 
-    if (mode === "play") {
-      updatePlayer(dt);
-      for (const enemy of enemies) {
-        updateEnemy(enemy, dt);
-        if (mode !== "play") break;
+    if (run.mode === "play") {
+      updatePlayer(dt, actions);
+      if (run.mode === "play") {
+        for (const enemy of enemies) updateEnemy(enemy, dt);
+        updateProjectiles(dt);
+        separate();
+        if (player.health > 0 && !player.attack && enemies.every(enemy => enemy.health === 0)) clearFloor();
       }
-      separate();
-      if (nextWave > 0) {
-        nextWave = Math.max(0, nextWave - dt);
-        if (nextWave === 0 && wave === waves.length - 1) finish(true);
-        else if (nextWave === 0) {
-          wave++;
-          const healing = Math.min(18, 100 - player.health);
-          player.health += healing;
-          spawnWave(wave);
-          updateHud();
-          announce("Wave " + (wave + 1) + (healing ? " · +" + healing + " health" : ""), 1.1);
-          arenaAudio.play("wave");
-        }
-      }
+      updateCooldowns();
+    } else {
+      for (const enemy of enemies) if (enemy.dead) enemy.dead = Math.min(1, enemy.dead + dt / 0.48);
     }
 
+    for (const ring of rings) ring.age += dt;
+    rings = rings.filter(ring => ring.age < ring.duration);
     for (const particle of particles) {
       particle.life -= dt;
       particle.x += particle.vx * dt;
@@ -461,23 +667,70 @@
   }
 
   function drawWarning(enemy) {
-    if (!enemy.windup || enemy.health <= 0) return;
-    const angle = enemy.angle;
+    if (!enemy.windup || enemy.health <= 0 || run.mode !== "play") return;
     const spec = enemyAttacks[enemy.attackType];
     const progress = 1 - enemy.windup / spec.windup;
+    const origin = spec.radius ? enemy.target : enemy;
     ctx.save();
-    ctx.translate(Math.round(enemy.x), Math.round(enemy.y));
+    ctx.translate(Math.round(origin.x), Math.round(origin.y));
     ctx.scale(1, groundY);
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, spec.reach, angle - spec.halfAngle, angle + spec.halfAngle);
-    ctx.closePath();
+    if (spec.radius) ctx.arc(0, 0, spec.radius, 0, Math.PI * 2);
+    else if (spec.lane) {
+      ctx.rotate(enemy.angle);
+      ctx.rect(0, -spec.lane, spec.reach, spec.lane * 2);
+    } else {
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, spec.reach, enemy.angle - spec.halfAngle, enemy.angle + spec.halfAngle);
+      ctx.closePath();
+    }
     ctx.fillStyle = "rgba(238, 124, 63, " + (0.11 + progress * 0.27) + ")";
     ctx.strokeStyle = "rgba(252, 170, 96, " + (0.43 + progress * 0.46) + ")";
     ctx.lineWidth = 1;
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  }
+
+  function drawRing(x, y, radius, color, opacity, fill) {
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius, radius * groundY, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    if (fill) {
+      ctx.globalAlpha *= 0.2;
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawSkillEffects() {
+    const attack = player.attack;
+    if (attack?.skill === "bell" && attack.phase < attack.contact) {
+      drawRing(player.x, player.y, skills.bell.reach, "#e5e8a6", 0.25 + attack.phase * 0.7, true);
+    } else if (attack?.skill === "rush" && attack.phase >= 0.12 && attack.phase < attack.contact) {
+      const dx = Math.cos(attack.angle);
+      const dy = Math.sin(attack.angle) * groundY;
+      ctx.save();
+      ctx.strokeStyle = "#e6e6a5";
+      ctx.lineWidth = 1.5;
+      for (let offset = -6; offset <= 6; offset += 6) {
+        ctx.globalAlpha = offset === 0 ? 0.60 : 0.35;
+        ctx.beginPath();
+        ctx.moveTo(player.x - dx * 7 + dy * offset, player.y - dy * 7 - dx * offset - 4);
+        ctx.lineTo(player.x - dx * 25 + dy * offset, player.y - dy * 25 - dx * offset - 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (const ring of rings) {
+      const phase = ring.age / ring.duration;
+      drawRing(ring.x, ring.y, ring.radius * (0.5 + 0.55 * phase), ring.color, 1 - phase, true);
+    }
   }
 
   function render() {
@@ -487,22 +740,30 @@
       ctx.translate(Math.round(Math.sin(time * 237) * shake * 12), Math.round(Math.cos(time * 189) * shake * 8));
     }
     enemies.forEach(drawWarning);
+    drawSkillEffects();
     const actors = [player, ...enemies].sort((a, b) => a.y - b.y);
     for (const actor of actors) {
       if (actor === player) {
-        const { angle, moving, walk, attack, flash, hurt } = player;
+        const { walkAngle, moving, speed, walk, attack, flash, hurt } = player;
         if (attack && Math.sin(attack.angle) < -0.5) drawSwing(ctx, actor.x, actor.y, attack);
-        drawPlayer(ctx, actor.x, actor.y, { angle, moving, walk, attack, time, hurt, flash: flash / 0.15 });
+        drawPlayer(ctx, actor.x, actor.y, { angle: walkAngle, moving, speed, walk, attack, time, hurt, flash: flash / 0.15 });
       } else {
-        const { angle, moving, walk, windup, strike, dead, flash, attackType, variant } = actor;
+        const { type, angle, moving, walk, windup, strike, dead, flash, attackType, variant } = actor;
         drawEnemy(ctx, actor.x, actor.y, {
-          angle, moving, walk, time, dead, variant, flash: flash / 0.115,
+          type, attackType, angle, moving, walk, time, dead, variant, flash: flash / 0.115,
           windup: windup > 0 ? 1 - windup / enemyAttacks[attackType].windup : 0,
           strike: strike > 0 ? 1 - strike / enemyStrikeDuration * 0.64 : 0
         });
       }
     }
     if (player.attack && Math.sin(player.attack.angle) >= -0.5) drawSwing(ctx, player.x, player.y, player.attack);
+    for (const shot of projectiles) {
+      drawRing(shot.x, shot.y, 6, "#675a32", 0.8, true);
+      ctx.fillStyle = "#c9e593";
+      ctx.beginPath();
+      ctx.arc(shot.x, shot.y - 4, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const enemy of enemies) {
       if (enemy.health <= 0 || enemy.health === enemy.maxHealth) continue;
       const x = Math.round(enemy.x) - 10;
@@ -527,9 +788,10 @@
       const x = Math.round(number.x);
       const y = Math.round(number.y);
       ctx.globalAlpha = clamp(number.life / 0.19, 0, 1);
-      ctx.font = "bold " + (number.kind === "heavy" ? 14 : 11) + "px monospace";
+      ctx.font = "bold " + (number.kind === "heavy" || number.kind === "crit" ? 14 : 11) + "px monospace";
       ctx.strokeStyle = "#24251a";
-      ctx.fillStyle = number.kind === "hurt" ? "#ff9980" : number.kind === "heavy" ? "#e6f6a4" : "#ffd385";
+      ctx.fillStyle = number.kind === "hurt" ? "#ff9980" : number.kind === "heavy" ? "#e6f6a4"
+        : number.kind === "crit" ? "#fff1a5" : "#ffd385";
       ctx.strokeText(number.value, x, y);
       ctx.fillText(number.value, x, y);
     }
@@ -537,20 +799,35 @@
   }
 
   function frame(timestamp) {
-    const dt = lastTimestamp === undefined ? 0 : Math.min((timestamp - lastTimestamp) / 1000, 0.05);
+    const elapsed = lastTimestamp === undefined ? 0 : (timestamp - lastTimestamp) / 1000;
     lastTimestamp = timestamp;
     if (!document.hidden) {
-      update(dt);
+      const actions = input.read();
+      if (actions.gamepadActive && audioUnlock.hidden && arenaAudio.enabled && !arenaAudio.ready) {
+        controllerNeedsAudio = true;
+        updateSound();
+      }
+      const mode = run.mode;
+      if (mode === "play") {
+        if (engaged && player.health > 0) run.elapsed += elapsed;
+        engaged ||= !!(actions.x || actions.y || actions.attackPressed || actions.attackHeld
+          || actions.rushPressed || actions.bellPressed);
+      }
+      update(Math.min(elapsed, 0.05), actions);
+      if (mode === "clear") {
+        if (actions.confirmPressed) advanceFloor();
+      } else if (mode === "won" || mode === "lost") {
+        if (actions.navigate && !retryButton.hidden) {
+          (document.activeElement === retryButton ? replayButton : retryButton).focus({ preventScroll: true });
+        }
+        if (actions.confirmPressed) {
+          if (!retryButton.hidden && document.activeElement === retryButton) retryFloor();
+          else restart();
+        }
+      }
       render();
     }
     requestAnimationFrame(frame);
-  }
-
-  function clearInput() {
-    down.clear();
-    pointers.clear();
-    for (const button of touchButtons) button.classList.remove("active");
-    attackBuffer = 0;
   }
 
   function restart() {
@@ -558,64 +835,23 @@
     canvas.focus({ preventScroll: true });
   }
 
-  window.addEventListener("keydown", event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const { code } = event;
-    const isButton = event.target instanceof HTMLButtonElement;
-    if ((code === "Space" || code.startsWith("Arrow")) && isButton) return;
-    if (code === "KeyR" && !event.repeat) {
-      restart();
-      return;
-    }
-    if (code === "KeyM" && !event.repeat) {
-      toggleSound();
-      return;
-    }
-    if (!directions[code] && !attackKeys.has(code)) return;
-    event.preventDefault();
-    if (mode !== "play") return;
-    engaged = true;
-    if (attackKeys.has(code) && !down.has(code)) attackBuffer = 0.22;
-    down.add(code);
+  const input = window.ArenaInput.create({
+    onReset: restart,
+    onSound: toggleSound,
+    onGesture(event) {
+      if (event.code !== "KeyM" && !event.target?.closest?.("#sound")) unlockSound();
+    },
+    onClear() { attackBuffer = 0; }
   });
-
-  window.addEventListener("keyup", event => down.delete(event.code));
-  window.addEventListener("blur", clearInput);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clearInput();
     lastTimestamp = undefined;
   });
 
-  for (const button of touchButtons) {
-    const action = button.dataset.direction || "attack";
-    button.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || mode !== "play") return;
-      event.preventDefault();
-      button.setPointerCapture(event.pointerId);
-      pointers.set(event.pointerId, action);
-      button.classList.add("active");
-      engaged = true;
-      if (action === "attack") attackBuffer = 0.22;
-    });
-    const release = event => {
-      pointers.delete(event.pointerId);
-      if (![...pointers.values()].includes(action)) button.classList.remove("active");
-    };
-    button.addEventListener("pointerup", release);
-    button.addEventListener("pointercancel", release);
-    button.addEventListener("lostpointercapture", release);
-    button.addEventListener("click", event => {
-      if (event.detail !== 0 || mode !== "play") return;
-      // A keyboard-activated touch attack is a tap.
-      if (action === "attack") {
-        engaged = true;
-        attackBuffer = 0.22;
-      }
-    });
-  }
-
   get("reset").addEventListener("click", restart);
-  get("replay").addEventListener("click", restart);
+  replayButton.addEventListener("click", restart);
+  retryButton.addEventListener("click", retryFloor);
+  continueButton.addEventListener("click", advanceFloor);
+  audioUnlock.addEventListener("click", unlockSound);
   sound.addEventListener("click", event => {
     toggleSound();
     if (event.detail > 0) canvas.focus({ preventScroll: true });
@@ -639,6 +875,7 @@
   });
 
   reset();
+  updateSound();
   render();
   requestAnimationFrame(frame);
 })();

@@ -64,15 +64,38 @@
     wave: {
       noise: [],
       tones: [[0, 0.134, 0.010, 0.062, 392, 392], [0.077, 0.150, 0.012, 0.074, 523, 523]]
+    },
+    rush: {
+      noise: [[0, 0.23, 0.024, 0.31, 420, 1850]],
+      tones: [[0.05, 0.18, 0.016, 0.12, 255, 82]]
+    },
+    bell: {
+      noise: [[0, 0.14, 0.006, 0.18, 220, 600]],
+      tones: [[0, 0.24, 0.006, 0.17, 130, 66], [0.012, 0.33, 0.008, 0.06, 660, 650],
+        [0.021, 0.25, 0.008, 0.036, 976, 968]]
+    },
+    spit: {
+      noise: [[0, 0.11, 0.012, 0.19, 960, 1280]],
+      tones: [[0.009, 0.16, 0.015, 0.053, 720, 320]]
+    },
+    hex: {
+      noise: [[0.031, 0.13, 0.010, 0.28, 450, 1800]],
+      tones: [[0, 0.21, 0.018, 0.105, 1000, 133], [0.035, 0.20, 0.012, 0.075, 174, 78]]
     }
   };
 
+  const preferenceKey = "moss-and-mace-sound";
   let context;
   let output;
-  let enabled = false;
+  let enabled = true;
   let pending;
   const buffers = new Map();
   const voices = new Set();
+  try {
+    enabled = localStorage.getItem(preferenceKey) !== "muted";
+  } catch {
+    // Keep the default when the browser blocks storage.
+  }
 
   function mixLayer(samples, sampleRate, layer, isNoise) {
     const [start, length, attack, level, pitchStart, pitchEnd] = layer;
@@ -116,7 +139,7 @@
     return buffer;
   }
 
-  async function enable() {
+  async function resume() {
     context ??= new AudioContext();
     if (!output) {
       output = context.createGain();
@@ -128,28 +151,33 @@
       limiter.release.value = 0.08;
       output.connect(limiter).connect(context.destination);
     }
-    await context.resume();
-    if (context.state === "running") {
-      enabled = true;
-      const now = context.currentTime;
-      output.gain.cancelScheduledValues(now);
-      output.gain.setTargetAtTime(0.68, now, 0.005);
-    }
-    return enabled;
+    if (context.state !== "running") await context.resume();
+    updateVolume();
+  }
+
+  function updateVolume() {
+    if (!output) return;
+    const now = context.currentTime;
+    output.gain.cancelScheduledValues(now);
+    output.gain.setTargetAtTime(enabled ? 0.68 : 0, now, 0.006);
+    if (!enabled) for (const voice of voices) voice.stop(now + 0.025);
+  }
+
+  function unlock() {
+    if (!enabled || context?.state === "running") return Promise.resolve();
+    pending ??= resume().catch(() => {}).finally(() => { pending = undefined; });
+    return pending;
   }
 
   function toggle() {
-    if (pending) return pending;
-    if (enabled) {
-      enabled = false;
-      const now = context.currentTime;
-      output.gain.cancelScheduledValues(now);
-      output.gain.setTargetAtTime(0, now, 0.006);
-      for (const voice of voices) voice.stop(now + 0.025);
-      return Promise.resolve(false);
+    enabled = !enabled;
+    try {
+      localStorage.setItem(preferenceKey, enabled ? "on" : "muted");
+    } catch {
+      // The setting still applies for this session.
     }
-    pending = enable().catch(() => false).finally(() => { pending = undefined; });
-    return pending;
+    updateVolume();
+    return unlock();
   }
 
   function play(kind) {
@@ -165,5 +193,9 @@
     voice.start();
   }
 
-  window.ArenaAudio = { play, toggle };
+  window.ArenaAudio = {
+    play, toggle, unlock,
+    get enabled() { return enabled; },
+    get ready() { return context?.state === "running"; }
+  };
 })();

@@ -221,6 +221,7 @@
     { ready: [-.48, 20, -8], hit: [0, 30, -19], follow: [-.67, 21, -27], contact: .42, windup: .22, settle: .91 },
     { ready: [-.67, 21, -27], hit: [0, 37, -3.5], follow: [.4, 29, -6], contact: .16, windup: 0, settle: .58 }
   ];
+  const BELL_MOVE = { ready: [-.45, 16, -32], hit: [0, 31, -2], follow: [.48, 25, -7], contact: .55, windup: .38, settle: .84 };
 
   function weaponPose(dx, dy, attack) {
     const sideX = dy;
@@ -232,8 +233,9 @@
     if (!attack) return [idleHandX, idleHandY, idleX, idleY];
 
     const {step, phase, angle} = attack;
-    const {ready, hit, follow, windup, settle} = WEAPON_MOVES[step];
-    const contact = attack.contact ?? WEAPON_MOVES[step].contact;
+    const motion = attack.skill === "bell" ? BELL_MOVE : WEAPON_MOVES[step];
+    const {ready, hit, follow, windup, settle} = motion;
+    const contact = attack.contact ?? motion.contact;
     let pose;
     let idleBlend = 0;
     if (phase < windup) {
@@ -261,14 +263,21 @@
   function attackMotion(attack) {
     if (!attack) return {drive: 0, coil: 0, weight: 0, jump: 0};
     const {phase, step} = attack;
+    if (attack.skill === "rush") {
+      const lean = Math.sin(Math.PI * phase);
+      return { drive: 5 * lean, coil: lean, weight: lean, jump: 0 };
+    }
     if (step === 3 || step === 4) {
-      const aboveGround = step === 3 ? smooth((phase - .17) / .80) : 1 - smooth(phase / .23);
-      const sink = step === 4 ? Math.sin(Math.PI * clamp((phase - .15) / .46)) : 0;
+      const landing = attack.contact ?? WEAPON_MOVES[4].contact;
+      const aboveGround = step === 3 ? 1 - (1 - clamp((phase - .16) / .84)) ** 1.8
+        : 1 - clamp(phase / landing) ** 1.6;
+      const sink = step === 4 ? Math.sin(Math.PI * clamp((phase - landing) / .42)) : 0;
+      const crouch = step === 3 ? .64 * Math.sin(Math.PI * clamp(phase / .25)) : 0;
       return {
         drive: .75 * aboveGround + 1.6 * sink,
         coil: .66 * aboveGround,
-        weight: .28 * aboveGround + .8 * sink,
-        jump: 8 * aboveGround
+        weight: crouch + .28 * aboveGround + .8 * sink,
+        jump: 16 * aboveGround
       };
     }
     return {
@@ -279,10 +288,18 @@
     };
   }
 
-  function drawPlayer(ctx, x, y, {angle = Math.PI / 2, moving = false, walk = 0, time = 0,
+  const GAITS = {
+    front: { x: 0, y: 4.1, rise: 2.6, splay: 4.5 },
+    back: { x: 0, y: 3.6, rise: 2.05, splay: 4.1 },
+    side: { x: 6.4, y: 0, rise: 1.55, splay: 3.6 },
+    diagonal: { x: 5.6, y: 4.2, rise: 2.15, splay: 4.1 }
+  };
+
+  function drawPlayer(ctx, x, y, {angle = Math.PI / 2, moving = false, speed = 1, walk = 0, time = 0,
       attack = null, flash = 0, hurt = null} = {}) {
     const staggered = hurt && hurt.phase < 1;
     const swing = staggered ? null : attack;
+    const rushing = swing?.skill === "rush";
     const direction = swing ? swing.angle : Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
     const dx = Math.cos(direction);
     const dy = Math.sin(direction);
@@ -292,21 +309,23 @@
     const brace = staggered ? 1 - smooth((hurt.phase - .15) / .85) : 0;
     const recoilX = staggered ? Math.cos(hurt.angle) * brace : 0;
     const recoilY = staggered ? Math.sin(hurt.angle) * brace : 0;
-    const stride = moving && !staggered ? Math.sin(walk * .32) : 0;
-    const lift = staggered ? brace * 1.75
-      : moving ? -Math.abs(stride) * 1.75 : Math.sin(time * 5) * .43;
+    const gait = GAITS[diagonally ? "diagonal" : view];
+    const effort = .48 + .52 * clamp(speed);
+    const stride = moving && !staggered && !swing ? Math.sin(walk * .32) * effort : 0;
     const {drive, coil, weight, jump} = attackMotion(swing);
-    const stepX = stride * dx * 4.2;
-    const stepY = stride * dy * 2.7;
+    const lift = staggered ? brace * 1.75
+      : swing ? weight * 2.3 : moving ? -Math.abs(stride) * gait.rise : Math.sin(time * 5) * .43;
+    const stepX = stride * dx * gait.x;
+    const stepY = stride * dy * gait.y;
     const light = flash > .24;
 
     ctx.save();
     ctx.translate(x, y);
-    shadow(ctx, 13 + jump * .25, 1 + jump * .05);
-    const splay = 4.15 + brace * 1.5 + weight * .6;
+    shadow(ctx, 13 - jump * .13, 1 - jump * .012);
+    const splay = gait.splay + brace * 1.5 + weight * .6;
     const feet = [
-      [-splay + stepX + recoilX, -.5 + stepY - Math.max(0, stride) * 1.9 - recoilY],
-      [splay - stepX + recoilX * 2.2, -.5 - stepY - Math.max(0, -stride) * 1.9 + recoilY]
+      [-splay + stepX + recoilX - dx * jump * .13, -.5 + stepY - Math.max(0, stride) * gait.rise - recoilY],
+      [splay - stepX + recoilX * 2.2 + dx * jump * .14, -.5 - stepY - Math.max(0, -stride) * gait.rise + recoilY - jump * .11]
     ];
     feet.sort((a, b) => a[1] - b[1]);
     for (const [footX, footY] of feet) {
@@ -314,8 +333,8 @@
     }
     ctx.translate(dx * drive + recoilX * 3 + stride * dy * .34, lift + dy * drive + recoilY * 2.9 - jump);
     ctx.rotate(dx * (drive * .045 + coil * .04) + recoilX * .085);
-    const shieldX = -dy * (10.2 - coil * 2.6) + dx * (3 + coil * 2.7) - recoilX * 1.95;
-    const shieldY = -12.1 + dx * 5.4 + dy * 1.4 - brace * 4.7 - recoilY * 2.3 + stride * dx * .5;
+    const shieldX = -dy * (10.2 - coil * 2.6) + dx * (3 + coil * 2.7) - recoilX * 1.95 + (rushing ? dx * 7 : 0);
+    const shieldY = -12.1 + dx * 5.4 + dy * 1.4 - brace * 4.7 - recoilY * 2.3 + stride * dx * .5 + (rushing ? dy * 4 : 0);
     const shieldTilt = -dx * .15 + brace * .15 * turn - coil * .21 * turn;
     const projection = 1 - Math.abs(dx) * .29 + brace * .12;
     const [handX, handY, tipX, tipY] = weaponPose(dx, dy, swing);
@@ -323,7 +342,7 @@
     const shoulderY = -16.5 - dx * 3;
     const maceX = tipX + recoilX * 2 - stride * dx * .8;
     const maceY = tipY + brace * 2.7 - stride * dy * 1.15;
-    const shieldBehind = dy < -.55 || dx < -.75;
+    const shieldBehind = !rushing && (dy < -.55 || dx < -.75);
     const maceBehind = view === "back" ? tipY < -22.5 : dx > .75 && tipY < -20;
     if (shieldBehind) shield(ctx, shieldX, shieldY, light, shieldTilt, projection);
     if (maceBehind) mace(ctx, shoulderX, shoulderY, handX, handY, maceX, maceY, light, dy * 1.9);
@@ -344,6 +363,7 @@
     {edge: "#5e726f", light: "#485e5d", mid: "#293e42", mantle: "#89997e", mask: "#c8d5a0"},
     {edge: "#74657a", light: "#584968", mid: "#3a3048", mantle: "#a68283", mask: "#dbafb2"}
   ];
+  const RUNNER_PALETTE = {edge: "#ce9471", light: "#996357", mid: "#623f46", mantle: "#cf8e72", mask: "#f1c7a0"};
 
   function shadeFoot(ctx, x, y, palette, flash) {
     ctx.save();
@@ -399,10 +419,68 @@
     ctx.restore();
   }
 
+  function drawSpitter(ctx, {stride, windup, reach, bright, back}) {
+    for (const side of [-1, 1]) {
+      const foot = side * (10 + stride * 2);
+      line(ctx, INK, 4, [[side * 5, -6], [foot, -2], [foot + 2, 0]]);
+      line(ctx, "#7b9b67", 2, [[side * 6, -7], [foot, -3], [foot + 1, -1]]);
+    }
+    oval(ctx, bright ? FLASH : ramp(ctx, -9, -21, 6, -3, ["#b6c77a", "#648258", "#304a42"]),
+      -2, -11, 13, 9, -.14, INK);
+    shape(ctx, "#405c46", [[-12, -14], [-7, -20], [3, -19], [10, -15], [0, -14], [-5, -10]]);
+    line(ctx, "#b0be78", .85, [[-10, -16], [-6, -18], [0, -18], [3, -16]]);
+    if (!back) {
+      const nose = 11 + reach * 3;
+      oval(ctx, windup || reach ? "#dcf5a5" : "#7eaa70", 5, -12, 5 + windup * 2, 6, .5, INK);
+      shape(ctx, "#243838", [[7, -14], [nose + 4, -12], [nose, -8], [7, -9]]);
+      box(ctx, "#e5f597", 8, -14, 2, 1);
+    }
+  }
+
+  function drawHexer(ctx, {windup, reach, bright, back}) {
+    const glow = windup + reach;
+    const shell = bright ? FLASH : "#786393";
+    shape(ctx, "#26212d", [[-12, -9], [-8, -24], [0, -33], [8, -25], [12, -9], [6, -6], [2, -9], [-4, -5]]);
+    shape(ctx, shell, [[-9, -10], [-5, -24], [0, -30], [7, -23], [9, -10], [4, -9], [1, -12], [-3, -8]]);
+    line(ctx, "#ac97c7", .85, [[-7, -17], [-3, -24], [0, -27]]);
+    shape(ctx, "#362c48", [[-6, -15], [0, -25], [5, -17], [4, -9], [0, -12]]);
+    oval(ctx, "#412f55", 8, -11, 4.6 + glow, 5.5 + glow, -.19, INK);
+    oval(ctx, glow > .35 ? "#f6caf1" : "#cf92d0", 8, -12, 2.2 + glow, 3 + glow, -.19);
+    if (!back) line(ctx, "#efb9dd", 1.1, [[-3, -21], [0, -19], [2, -21]]);
+  }
+
+  function drawArmoredFoe(ctx, {type, stride, reach, windup, bright, back, side}) {
+    const keeper = type === "keeper";
+    const height = keeper ? 8 : 0;
+    const plate = keeper ? "#6b555b" : "#566b6a";
+    const face = keeper ? "#c19769" : "#99a99a";
+    const rim = keeper ? "#e5b174" : "#d0d3a5";
+    box(ctx, INK, -10 - stride * 2, -6, 7, 7);
+    box(ctx, INK, 4 + stride * 2, -6, 8, 7);
+    shape(ctx, INK, [[-15, -10], [-17, -20], [-9, -30 - height], [9, -30 - height], [17, -20], [15, -11], [8, -5], [-6, -5]]);
+    shape(ctx, bright ? FLASH : plate, [[-13, -12], [-15, -20], [-8, -28 - height], [8, -28 - height], [15, -20], [12, -11], [7, -7], [-6, -7]]);
+    line(ctx, face, 2, [[-12, -18], [-9, -24], [-5, -26 - height], [5, -26 - height], [11, -22]]);
+    shape(ctx, face, [[-7, -26 - height], [-4, -32 - height], [6, -32 - height], [9, -25 - height], [6, -22 - height], [-4, -22 - height]]);
+    if (keeper) shape(ctx, rim, [[-8, -31 - height], [-10, -37 - height], [-4, -34 - height], [1, -39 - height], [6, -34 - height], [11, -37 - height], [8, -31 - height]]);
+    if (!back) line(ctx, windup > .3 ? "#ffcc8b" : "#2c3438", 1.9, [[-4, -26 - height], [side ? 8 : 6, -26 - height]]);
+
+    const shieldX = (side ? 12 : 5) + reach * 4 - (back ? 14 : 0);
+    ctx.save();
+    ctx.translate(shieldX, -13 - height * .42);
+    shape(ctx, INK, [[-8, -9], [5, -10], [10, -5], [8, 4], [2, 10], [-7, 6]]);
+    shape(ctx, bright ? FLASH : face, [[-7, -8], [4, -8], [8, -4], [6, 3], [2, 8], [-6, 5]]);
+    line(ctx, rim, 1.05, [[-5, -5], [3, -6], [6, -4], [4, 3], [2, 5]]);
+    box(ctx, plate, -.8, -2, 3, 3);
+    ctx.restore();
+  }
+
+  const TOWER_FORMS = { spitter: drawSpitter, hexer: drawHexer, warden: drawArmoredFoe, keeper: drawArmoredFoe };
+
   function drawEnemy(ctx, x, y, {angle = Math.PI / 2, moving = false, walk = 0, time = 0,
-      flash = 0, windup = 0, strike = 0, dead = 0, variant = 0} = {}) {
+      flash = 0, windup = 0, strike = 0, dead = 0, variant = 0, type = "shade"} = {}) {
     if (dead >= 1) return;
-    const palette = SHADE_PALETTES[variant] || SHADE_PALETTES[0];
+    const runner = type === "runner";
+    const palette = runner ? RUNNER_PALETTE : SHADE_PALETTES[variant] || SHADE_PALETTES[0];
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const reach = Math.sin(Math.PI * clamp(strike));
@@ -420,8 +498,17 @@
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     ctx.globalAlpha *= 1 - dead;
-    shadow(ctx, 13);
+    shadow(ctx, type === "keeper" ? 20 : type === "warden" ? 17 : 13);
     ctx.scale(turn, 1);
+    const drawForm = TOWER_FORMS[type];
+    if (drawForm) {
+      const hover = type === "hexer" ? 4 + Math.sin(time * 4 + variant) * 2.2 : 0;
+      ctx.translate(dx * push * turn, bob + dy * push + crumple - hover);
+      drawForm(ctx, {type, stride, windup, reach, bright, back, side});
+      ctx.restore();
+      return;
+    }
+    if (runner) ctx.scale(1.18, .71);
     shadeFoot(ctx, frontFoot - stride * 2, -stride * 2 + reach * dy * 3, palette, bright);
     ctx.save();
     ctx.translate(Math.round(dx * push * turn), Math.round(bob + dy * push + windup * 2) + crumple);
@@ -477,12 +564,12 @@
   const LAND_TRAIL = new Path2D("M-21 -26 Q-9 -26 8 -10 Q18 0 22 12 Q13 8 7 3 Q-2 -10 -21 -26Z");
   const LAND_CORE = new Path2D("M-17 -23 Q-5 -19 8 -7 Q15 .5 19 9 Q12 5 6 0 Q-3 -11 -17 -23Z");
 
-  function drawVerticalTrail(ctx, angle, progress, active, landing) {
+  function drawVerticalTrail(ctx, angle, progress, active, landing, jump) {
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const radius = landing ? 36 : 30;
     ctx.save();
-    ctx.translate(dx * radius, dy * radius * .76 - (landing ? 4 : 7));
+    ctx.translate(dx * radius, dy * radius * .76 - (landing ? 4 : 7 + jump * .68));
     ctx.rotate(dy * .20);
     ctx.scale(dx < -.45 ? -1 : 1, 1);
     const growth = .72 + .28 * smooth(progress * 2.2);
@@ -496,14 +583,15 @@
     path(ctx, vapor, glow, "#a1d66a", 1.05);
     path(ctx, light, core, null);
     if (active && landing) {
-      const spread = 7 + progress * 11;
+      const spread = 8 + progress * 16;
       oval(ctx, "rgba(229, 255, 156, .38)", 6, 3.2, spread, 2.9);
       line(ctx, "#f6ffd7", .85, [[-spread * .66, 5.2], [0, 3.8], [spread, 4.8]]);
     }
     ctx.restore();
   }
 
-  function drawSwing(ctx, x, y, {step, phase, angle, contact = WEAPON_MOVES[step].contact}) {
+  function drawSwing(ctx, x, y, {step, phase, angle, skill, contact = WEAPON_MOVES[step].contact}) {
+    if (skill) return;
     const start = Math.max(0, contact - (step === 4 ? .055 : .105));
     const end = contact + (step === 3 ? .23 : .24);
     if (phase < start || phase >= end) return;
@@ -515,7 +603,8 @@
     ctx.translate(x, y - 6.5);
     ctx.globalAlpha *= fade;
     if (step >= 3) {
-      drawVerticalTrail(ctx, angle, progress, phase >= contact, step === 4);
+      const { jump } = attackMotion({step, phase, contact});
+      drawVerticalTrail(ctx, angle, progress, phase >= contact, step === 4, jump);
     } else {
       const reverse = step === 1 ? -1 : 1;
       const sweepEnd = angle + reverse * mix(-.29, step === 2 ? .78 : 1.38, smooth(progress * 1.65));

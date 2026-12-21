@@ -4,7 +4,5 @@ This project was built entirely using Skydive as a test of its capabilities. Sky
 
 # Future plans
 
-1. Add a jump animation on the last attack.
-2. Add two special abilities from Zenonia 5.
-3. Put the touch controls inside the game window rather than outside it.
-4. Add a joystick instead of the up, left, down and right touch controls.
+1. Add random gear choices before Continue on eligible floor clears. Let the player compare, equip, or store the chosen item in an inventory. Decide how equipment persists across runs when that feature is designed.
+2. Add backend storage for verified personal bests and a leaderboard. Rank runs by scoring rules version so changes such as gear balance can be introduced without mixing different run rules.
