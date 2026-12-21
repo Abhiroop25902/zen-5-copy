@@ -32,7 +32,9 @@
     return Object.keys(padButtons).filter(action => pad.buttons[padButtons[action]]?.pressed);
   }
 
-  function create({ onSound, onReset, onGesture, onClear }) {
+  function create({ onSound, onReset, onGesture, onClear, onModeChange }) {
+    const screen = document.getElementById("screen");
+    const moveZone = document.getElementById("move-zone");
     const joystick = document.getElementById("joystick");
     const thumb = document.getElementById("joystick-thumb");
     const buttons = {
@@ -44,13 +46,29 @@
     const pressed = new Set();
     const pointers = new Map();
     let stickPointer = null;
+    let stickOrigin;
     let stick = still;
     let blurred = false;
     let padIndex = null;
+    let hasSeenPad = false;
+    let padWasMoving = false;
     let lastPadActions = [];
     let heldAtClear = [];
     let moveHeldAtClear = false;
     let lastNavigation = 0;
+    let inputMode = null;
+    let lastNonPadMode = null;
+
+    function setMode(mode) {
+      if (mode === inputMode) return;
+      inputMode = mode;
+      if (mode === "keyboard" || mode === "touch") lastNonPadMode = mode;
+      onModeChange?.(mode);
+    }
+
+    function noteGestureMode(event, mode) {
+      if (event.isTrusted && !blurred && !document.hidden && !screen.hidden) setMode(mode);
+    }
 
     function releasePointer(element, pointerId) {
       if (element.hasPointerCapture(pointerId)) element.releasePointerCapture(pointerId);
@@ -59,11 +77,26 @@
     function releaseStick() {
       const pointerId = stickPointer;
       stickPointer = null;
+      stickOrigin = undefined;
       stick = still;
       joystick.classList.remove("active");
+      joystick.style.removeProperty("--stick-origin-x");
+      joystick.style.removeProperty("--stick-origin-y");
       thumb.style.removeProperty("--stick-x");
       thumb.style.removeProperty("--stick-y");
-      if (pointerId !== null) releasePointer(joystick, pointerId);
+      if (pointerId !== null) releasePointer(moveZone, pointerId);
+    }
+
+    function resetPad(pad, suppressHeld) {
+      const index = pad?.index ?? null;
+      if (index !== padIndex && inputMode === "gamepad") setMode(lastNonPadMode);
+      padIndex = index;
+      hasSeenPad ||= Boolean(pad);
+      lastPadActions = pad && suppressHeld ? pressedPadActions(pad) : [];
+      heldAtClear = lastPadActions;
+      moveHeldAtClear = Boolean(pad && suppressHeld && padDirection(pad) !== still);
+      padWasMoving = false;
+      lastNavigation = 0;
     }
 
     function clear() {
@@ -74,12 +107,7 @@
       pointers.clear();
       for (const [pointerId, action] of captures) releasePointer(buttons[action], pointerId);
       for (const button of Object.values(buttons)) button.classList.remove("active");
-      const pad = findPad();
-      padIndex = pad?.index ?? null;
-      lastPadActions = pad ? pressedPadActions(pad) : [];
-      heldAtClear = lastPadActions;
-      moveHeldAtClear = Boolean(pad && padDirection(pad) !== still);
-      lastNavigation = 0;
+      resetPad(findPad(), true);
     }
 
     function resetHeld() {
@@ -92,10 +120,8 @@
       const index = pad?.index ?? null;
       if (index !== padIndex) {
         if (padIndex !== null) onClear?.();
-        padIndex = index;
-        lastPadActions = heldAtClear = [];
-        moveHeldAtClear = false;
-        lastNavigation = 0;
+        // The browser may only expose a controller when the player first uses it.
+        resetPad(pad, hasSeenPad);
       }
       if (!pad) return { movement: still };
 
@@ -117,6 +143,9 @@
         confirmPressed: edge("attack") || edge("confirm"),
         navigate: navigation !== lastNavigation ? navigation : 0
       };
+      const moving = movement !== still;
+      if ((moving && !padWasMoving) || actions.some(edge)) setMode("gamepad");
+      padWasMoving = moving;
       lastPadActions = actions;
       lastNavigation = navigation;
       return state;
@@ -149,17 +178,26 @@
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const { code } = event;
       if (!event.repeat && event.isTrusted && code !== "Escape") onGesture?.(event);
+      if (code === "Tab" && !event.repeat) noteGestureMode(event, "keyboard");
       if (event.target instanceof HTMLButtonElement) {
-        if ((code === "Enter" || code === "Space") && event.repeat) event.preventDefault();
-        if (code === "Enter" || code === "Space" || code.startsWith("Arrow")) return;
+        if (code === "Enter" || code === "Space") {
+          if (event.repeat) event.preventDefault();
+          else noteGestureMode(event, "keyboard");
+          return;
+        }
+        if (code.startsWith("Arrow")) return;
       }
       if (code === "KeyR" || code === "KeyM") {
-        if (!event.repeat) (code === "KeyR" ? onReset : onSound)?.();
+        if (!event.repeat) {
+          noteGestureMode(event, "keyboard");
+          (code === "KeyR" ? onReset : onSound)?.();
+        }
         return;
       }
       if (!moveKeys.has(code) && !Object.hasOwn(actionKeys, code)) return;
       event.preventDefault();
       if (event.repeat || keys.has(code)) return;
+      noteGestureMode(event, "keyboard");
       keys.add(code);
       if (Object.hasOwn(actionKeys, code)) pressed.add(actionKeys[code]);
     });
@@ -177,6 +215,9 @@
     window.addEventListener("resize", resetHeld);
     window.addEventListener("pointerdown", event => {
       if (event.isTrusted && event.pointerType === "mouse") onGesture?.(event);
+      if (event.button !== 0 || !screen.contains(event.target)) return;
+      if (event.pointerType === "mouse") noteGestureMode(event, "keyboard");
+      else if (event.pointerType === "touch") noteGestureMode(event, "touch");
     });
     window.addEventListener("pointerup", event => {
       if (event.isTrusted && event.pointerType !== "mouse") onGesture?.(event);
@@ -184,25 +225,28 @@
 
     function moveStick(event) {
       if (stickPointer !== event.pointerId) return;
-      const { left, top, width, height } = joystick.getBoundingClientRect();
-      const radius = Math.max(1, (width - thumb.offsetWidth) / 2);
-      const raw = direction((event.clientX - left - width / 2) / radius, (event.clientY - top - height / 2) / radius);
+      const { x, y, radius } = stickOrigin;
+      const raw = direction((event.clientX - x) / radius, (event.clientY - y) / radius);
       stick = direction(raw.x, raw.y, 0.08);
       thumb.style.setProperty("--stick-x", raw.x * radius + "px");
       thumb.style.setProperty("--stick-y", raw.y * radius + "px");
     }
 
-    joystick.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || stickPointer !== null) return;
+    moveZone.addEventListener("pointerdown", event => {
+      if (event.pointerType !== "touch" || event.button !== 0 || stickPointer !== null) return;
       event.preventDefault();
-      joystick.setPointerCapture(event.pointerId);
+      moveZone.setPointerCapture(event.pointerId);
       stickPointer = event.pointerId;
+      const { left, top } = moveZone.getBoundingClientRect();
+      joystick.style.setProperty("--stick-origin-x", event.clientX - left + "px");
+      joystick.style.setProperty("--stick-origin-y", event.clientY - top + "px");
       joystick.classList.add("active");
-      moveStick(event);
+      const radius = Math.max(1, (joystick.getBoundingClientRect().width - thumb.offsetWidth) / 2);
+      stickOrigin = { x: event.clientX, y: event.clientY, radius };
     });
-    joystick.addEventListener("pointermove", moveStick);
+    moveZone.addEventListener("pointermove", moveStick);
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-      joystick.addEventListener(type, event => {
+      moveZone.addEventListener(type, event => {
         if (event.pointerId === stickPointer) releaseStick();
       });
     }

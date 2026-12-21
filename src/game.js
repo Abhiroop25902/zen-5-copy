@@ -29,6 +29,13 @@
   const audioUnlock = get("audio-unlock");
   const portrait = matchMedia("(orientation: portrait)");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const primaryTouch = matchMedia("(pointer: coarse)");
+  const combatLabels = { attack: "Attack", rush: "Shield Rush", bell: "Bellbreaker" };
+  const inputHints = {
+    keyboard: { move: "Move with WASD or the arrow keys.", attack: "J / Space", rush: "Q", bell: "E" },
+    touch: { move: "Touch and drag on the left side to move.", attack: "", rush: "", bell: "" },
+    gamepad: { move: "Move with the left stick or directional pad.", attack: "South", rush: "West", bell: "North" }
+  };
   const view = { x: 240, y: 147, radiusX: 175, radiusY: 87 };
   const groundY = 0.78;
   const playerSpeed = 101;
@@ -158,6 +165,22 @@
       button.style.setProperty("--cooldown-progress", remaining / skillAttacks[skill].cooldown);
       button.classList.toggle("cooldown", remaining > 0);
     }
+  }
+
+  function updateInputHints(mode) {
+    const activeMode = mode ?? (primaryTouch.matches ? "touch" : "keyboard");
+    const hints = inputHints[activeMode];
+    const actionHints = [];
+    for (const [action, name] of Object.entries(combatLabels)) {
+      const binding = hints[action];
+      const label = binding ? `${name} (${binding})` : name;
+      get(action + "-binding").textContent = binding;
+      get("touch-" + action).title = label;
+      actionHints.push(label);
+    }
+    canvas.setAttribute("aria-label", `Tower arena. ${hints.move} ${actionHints.join(". ")}.`);
+    sound.title = activeMode === "keyboard" ? "Toggle sound (M)" : "Toggle sound";
+    get("reset").title = activeMode === "keyboard" ? "Reset to Floor 1 (R)" : "Reset to Floor 1";
   }
 
   function announce(message, duration) {
@@ -861,6 +884,7 @@
   const input = window.ArenaInput.create({
     onReset: restart,
     onSound: toggleSound,
+    onModeChange: updateInputHints,
     onGesture(event) {
       if (event.code !== "KeyM" && !event.target?.closest?.("#sound")) unlockSound();
     },
@@ -898,6 +922,7 @@
     get("fullscreen-label").textContent = active ? "Exit fullscreen" : "Fullscreen";
   });
 
+  updateInputHints();
   reset();
   updateSound();
   portrait.addEventListener("change", syncOrientation);

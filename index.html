@@ -17,6 +17,11 @@
   <main class="playfield" id="playfield" aria-label="Moss &amp; Mace tower">
     <div class="screen" id="screen">
       <canvas id="arena" width="960" height="540" tabindex="0" aria-label="Tower arena. Move with WASD or arrow keys. Attack with J or Space. Use Shield Rush with Q and Bellbreaker with E.">This game uses Canvas 2D.</canvas>
+      <div class="move-zone" id="move-zone">
+        <div class="joystick" id="joystick" aria-hidden="true">
+          <span class="joystick-thumb" id="joystick-thumb"></span>
+        </div>
+      </div>
 
       <div class="hud">
         <div class="health">
@@ -50,21 +55,21 @@
         <button class="toolbar-button audio-unlock" type="button" id="audio-unlock" hidden>Tap to enable sound</button>
       </div>
 
-      <div class="control-deck">
-        <div class="joystick" id="joystick" role="group" aria-label="Move joystick">
-          <span class="joystick-thumb" id="joystick-thumb" aria-hidden="true"></span>
-        </div>
-        <div class="combat-controls" role="group" aria-label="Combat abilities">
-          <button class="action-button skill-button" id="touch-rush" type="button" aria-label="Shield Rush" aria-describedby="rush-status" title="Shield Rush (Q)">
-            <span>Shield Rush <kbd>Q</kbd></span>
-            <span class="ability-status" id="rush-status">Ready</span>
-          </button>
-          <button class="action-button skill-button" id="touch-bell" type="button" aria-label="Bellbreaker" aria-describedby="bell-status" title="Bellbreaker (E)">
-            <span>Bellbreaker <kbd>E</kbd></span>
-            <span class="ability-status" id="bell-status">Ready</span>
-          </button>
-          <button class="action-button attack-button" id="touch-attack" type="button">Attack</button>
-        </div>
+      <div class="combat-controls" role="group" aria-label="Combat abilities">
+        <button class="action-button skill-button" id="touch-rush" type="button" aria-label="Shield Rush" aria-describedby="rush-binding rush-status" title="Shield Rush (Q)">
+          <span>Shield Rush</span>
+          <kbd class="action-binding" id="rush-binding">Q</kbd>
+          <span class="ability-status" id="rush-status">Ready</span>
+        </button>
+        <button class="action-button skill-button" id="touch-bell" type="button" aria-label="Bellbreaker" aria-describedby="bell-binding bell-status" title="Bellbreaker (E)">
+          <span>Bell<wbr>breaker</span>
+          <kbd class="action-binding" id="bell-binding">E</kbd>
+          <span class="ability-status" id="bell-status">Ready</span>
+        </button>
+        <button class="action-button attack-button" id="touch-attack" type="button" aria-label="Attack" aria-describedby="attack-binding" title="Attack (J / Space)">
+          <span>Attack</span>
+          <kbd class="action-binding" id="attack-binding">J / Space</kbd>
+        </button>
       </div>
 
       <section class="outcome" id="clear-panel" aria-labelledby="clear-title" hidden>
