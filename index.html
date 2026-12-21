@@ -17,77 +17,80 @@
   <main class="playfield" id="playfield" aria-label="Moss &amp; Mace tower">
     <div class="screen" id="screen">
       <canvas id="arena" width="960" height="540" tabindex="0" aria-label="Tower arena. Move with WASD or arrow keys. Attack with J or Space. Use Shield Rush with Q and Bellbreaker with E.">This game uses Canvas 2D.</canvas>
-    </div>
 
-    <div class="hud">
-      <div class="health">
-        <div class="health-title"><span>Health</span><span id="health-value">100 / 100</span></div>
-        <div class="health-track" id="health-meter" role="meter" aria-label="Paladin health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-          <span id="health-fill"></span>
+      <div class="hud">
+        <div class="health">
+          <div class="health-title"><span>Health</span><span id="health-value">100 / 100</span></div>
+          <div class="health-track" id="health-meter" role="meter" aria-label="Paladin health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <span id="health-fill"></span>
+          </div>
+        </div>
+        <div class="progress">
+          <span id="wave-label">Floor 1 / 10</span>
+          <span id="enemy-count"></span>
+        </div>
+        <div class="tools" role="group" aria-label="Game controls">
+          <button class="toolbar-button" type="button" id="sound" aria-pressed="true" aria-label="Sound" title="Toggle sound (M)">
+            <span class="speaker-icon" aria-hidden="true"></span><span id="sound-label" class="visually-hidden">Sound on</span>
+          </button>
+          <button class="toolbar-button" type="button" id="fullscreen" aria-pressed="false" title="Toggle fullscreen">
+            <span class="expand-icon" aria-hidden="true"></span><span id="fullscreen-label" class="visually-hidden">Fullscreen</span>
+          </button>
+          <button class="toolbar-button exit-fullscreen" type="button" id="exit-fullscreen" aria-label="Exit fullscreen" title="Exit fullscreen">
+            <span class="expand-icon" aria-hidden="true"></span>
+          </button>
+          <button class="toolbar-button" type="button" id="reset" aria-label="Reset to Floor 1" title="Reset to Floor 1 (R)">
+            <span class="reset-icon" aria-hidden="true">↻</span>
+          </button>
         </div>
       </div>
-      <div class="progress">
-        <span id="wave-label">Floor 1 / 10</span>
-        <span id="enemy-count"></span>
-      </div>
-      <div class="tools" role="group" aria-label="Game controls">
-        <button class="toolbar-button" type="button" id="sound" aria-pressed="true" aria-label="Sound" title="Toggle sound (M)">
-          <span class="speaker-icon" aria-hidden="true"></span><span id="sound-label" class="visually-hidden">Sound on</span>
-        </button>
-        <button class="toolbar-button" type="button" id="fullscreen" aria-pressed="false" title="Toggle fullscreen">
-          <span class="expand-icon" aria-hidden="true"></span><span id="fullscreen-label" class="visually-hidden">Fullscreen</span>
-        </button>
-        <button class="toolbar-button exit-fullscreen" type="button" id="exit-fullscreen" aria-label="Exit fullscreen" title="Exit fullscreen">
-          <span class="expand-icon" aria-hidden="true"></span>
-        </button>
-        <button class="toolbar-button" type="button" id="reset" aria-label="Reset to Floor 1" title="Reset to Floor 1 (R)">
-          <span class="reset-icon" aria-hidden="true">↻</span>
-        </button>
-      </div>
-    </div>
 
-    <p class="wave-notice" id="wave-notice" role="status" hidden></p>
-    <button class="toolbar-button audio-unlock" type="button" id="audio-unlock" hidden>Tap to enable sound</button>
-
-    <div class="control-deck">
-      <div class="joystick" id="joystick" role="group" aria-label="Move joystick">
-        <span class="joystick-thumb" id="joystick-thumb" aria-hidden="true"></span>
+      <div class="game-notices">
+        <p class="wave-notice" id="wave-notice" role="status" hidden></p>
+        <button class="toolbar-button audio-unlock" type="button" id="audio-unlock" hidden>Tap to enable sound</button>
       </div>
-      <div class="combat-controls" role="group" aria-label="Combat abilities">
-        <button class="action-button" id="touch-rush" type="button" title="Shield Rush (Q)">
-          <span>Shield Rush <kbd>Q</kbd></span>
-          <span class="ability-status" id="rush-status">Ready</span>
-        </button>
-        <button class="action-button" id="touch-bell" type="button" title="Bellbreaker (E)">
-          <span>Bellbreaker <kbd>E</kbd></span>
-          <span class="ability-status" id="bell-status">Ready</span>
-        </button>
-        <button class="action-button attack-button" id="touch-attack" type="button">Attack</button>
-      </div>
-    </div>
 
-    <section class="outcome" id="clear-panel" aria-labelledby="clear-title" hidden>
-      <div class="outcome-card">
-        <h1 id="clear-title"></h1>
-        <p id="clear-copy"></p>
-        <button class="primary-button" id="continue-floor" type="button">Continue</button>
-      </div>
-    </section>
-
-    <section class="outcome" id="outcome" aria-labelledby="outcome-title" hidden>
-      <div class="outcome-card">
-        <h1 id="outcome-title"></h1>
-        <p id="outcome-copy"></p>
-        <dl class="score-summary" id="score-summary">
-          <div><dt>Run score</dt><dd id="result-score"></dd></div>
-          <div><dt>Personal best</dt><dd id="result-best"></dd></div>
-        </dl>
-        <div class="outcome-actions">
-          <button class="secondary-button" id="retry" type="button">Retry floor (Practice)</button>
-          <button class="primary-button" id="replay" type="button">Reset to Floor 1</button>
+      <div class="control-deck">
+        <div class="joystick" id="joystick" role="group" aria-label="Move joystick">
+          <span class="joystick-thumb" id="joystick-thumb" aria-hidden="true"></span>
+        </div>
+        <div class="combat-controls" role="group" aria-label="Combat abilities">
+          <button class="action-button skill-button" id="touch-rush" type="button" aria-label="Shield Rush" aria-describedby="rush-status" title="Shield Rush (Q)">
+            <span>Shield Rush <kbd>Q</kbd></span>
+            <span class="ability-status" id="rush-status">Ready</span>
+          </button>
+          <button class="action-button skill-button" id="touch-bell" type="button" aria-label="Bellbreaker" aria-describedby="bell-status" title="Bellbreaker (E)">
+            <span>Bellbreaker <kbd>E</kbd></span>
+            <span class="ability-status" id="bell-status">Ready</span>
+          </button>
+          <button class="action-button attack-button" id="touch-attack" type="button">Attack</button>
         </div>
       </div>
-    </section>
+
+      <section class="outcome" id="clear-panel" aria-labelledby="clear-title" hidden>
+        <div class="outcome-card">
+          <h1 id="clear-title"></h1>
+          <p id="clear-copy"></p>
+          <button class="primary-button" id="continue-floor" type="button">Continue</button>
+        </div>
+      </section>
+
+      <section class="outcome" id="outcome" aria-labelledby="outcome-title" hidden>
+        <div class="outcome-card">
+          <h1 id="outcome-title"></h1>
+          <p id="outcome-copy"></p>
+          <dl class="score-summary" id="score-summary">
+            <div><dt>Run score</dt><dd id="result-score"></dd></div>
+            <div><dt>Personal best</dt><dd id="result-best"></dd></div>
+          </dl>
+          <div class="outcome-actions">
+            <button class="secondary-button" id="retry" type="button">Retry floor (Practice)</button>
+            <button class="primary-button" id="replay" type="button">Reset to Floor 1</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <p class="rotate-prompt" id="rotate-prompt" tabindex="-1" hidden>Rotate your screen to play</p>
   </main>
 </body>
 </html>

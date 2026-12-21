@@ -22,9 +22,12 @@
   const retryButton = get("retry");
   const replayButton = get("replay");
   const playfield = get("playfield");
+  const screen = get("screen");
+  const rotatePrompt = get("rotate-prompt");
   const fullscreen = get("fullscreen");
   const sound = get("sound");
   const audioUnlock = get("audio-unlock");
+  const portrait = matchMedia("(orientation: portrait)");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const view = { x: 240, y: 147, radiusX: 175, radiusY: 87 };
   const groundY = 0.78;
@@ -69,6 +72,7 @@
   let run, player, enemies, projectiles, rings, particles, numbers, engaged;
   let time, announcement, hitPause, shake, attackBuffer, lastTimestamp;
   let randomSeed;
+  let landscapeFocus;
   let controllerNeedsAudio = false;
   let bestScore = 0;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -150,7 +154,9 @@
       const status = get(skill + "-status");
       const text = remaining > 0 ? Math.ceil(remaining) + "s" : "Ready";
       if (status.textContent !== text) status.textContent = text;
-      get("touch-" + skill).classList.toggle("cooldown", remaining > 0);
+      const button = get("touch-" + skill);
+      button.style.setProperty("--cooldown-progress", remaining / skillAttacks[skill].cooldown);
+      button.classList.toggle("cooldown", remaining > 0);
     }
   }
 
@@ -219,7 +225,7 @@
   }
 
   function advanceFloor() {
-    if (run.mode !== "clear") return;
+    if (portrait.matches || run.mode !== "clear") return;
     run.floor++;
     enterFloor({ health: player.health, cooldowns: player.cooldowns, seed: randomSeed });
     announce(floors[run.floor].name, 1.25);
@@ -227,7 +233,7 @@
   }
 
   function retryFloor() {
-    if (run.mode !== "lost") return;
+    if (portrait.matches || run.mode !== "lost") return;
     run.practice = true;
     enterFloor(run.entry);
     canvas.focus({ preventScroll: true });
@@ -240,10 +246,11 @@
   }
 
   function unlockSound() {
-    arenaAudio.unlock().then(updateSound);
+    if (!portrait.matches) arenaAudio.unlock().then(updateSound);
   }
 
   function toggleSound() {
+    if (portrait.matches) return;
     arenaAudio.toggle().then(() => {
       updateSound();
       if (arenaAudio.enabled) arenaAudio.play("wave");
@@ -431,7 +438,7 @@
       constrain(player);
       if (previousPhase < spec.wind && attack.phase >= spec.wind) arenaAudio.play(spec.sound);
       if (previousPhase < spec.contact && attack.phase >= spec.contact) strike(attack);
-      if (attack.phase >= 1) {
+      if (attack.phase >= 1 && attack.skill !== "rush") {
         if (attack.step === riseStep) {
           // The rising strike commits to the landing in the same direction.
           player.attack = attackPose(landStep, attack.angle);
@@ -455,7 +462,7 @@
   }
 
   function damagePlayer(damage, angle) {
-    if (player.health === 0 || player.immune > 0) return false;
+    if (player.health === 0 || player.immune > 0 || player.attack?.skill === "rush") return false;
     player.health = Math.max(0, player.health - damage);
     player.immune = 0.60;
     player.flash = 0.15;
@@ -642,6 +649,8 @@
       if (run.mode === "play") {
         for (const enemy of enemies) updateEnemy(enemy, dt);
         updateProjectiles(dt);
+        // The final Rush update is protected until enemy attacks and projectiles resolve.
+        if (player.attack?.skill === "rush" && player.attack.phase === 1) player.attack = null;
         separate();
         if (player.health > 0 && !player.attack && enemies.every(enemy => enemy.health === 0)) clearFloor();
       }
@@ -801,7 +810,7 @@
   function frame(timestamp) {
     const elapsed = lastTimestamp === undefined ? 0 : (timestamp - lastTimestamp) / 1000;
     lastTimestamp = timestamp;
-    if (!document.hidden) {
+    if (!document.hidden && !portrait.matches) {
       const actions = input.read();
       if (actions.gamepadActive && audioUnlock.hidden && arenaAudio.enabled && !arenaAudio.ready) {
         controllerNeedsAudio = true;
@@ -831,8 +840,22 @@
   }
 
   function restart() {
+    if (portrait.matches) return;
     reset();
     canvas.focus({ preventScroll: true });
+  }
+
+  function syncOrientation() {
+    const paused = portrait.matches;
+    if (screen.hidden === paused) return;
+    if (paused) landscapeFocus = document.activeElement;
+    input.clear();
+    attackBuffer = 0;
+    lastTimestamp = undefined;
+    screen.hidden = paused;
+    rotatePrompt.hidden = !paused;
+    const focus = paused ? rotatePrompt : screen.contains(landscapeFocus) ? landscapeFocus : canvas;
+    focus.focus({ preventScroll: true });
   }
 
   const input = window.ArenaInput.create({
@@ -856,15 +879,16 @@
     toggleSound();
     if (event.detail > 0) canvas.focus({ preventScroll: true });
   });
-  fullscreen.disabled = !document.fullscreenEnabled;
+  fullscreen.hidden = !(document.fullscreenEnabled && playfield.requestFullscreen);
   async function toggleFullscreen() {
+    if (portrait.matches) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await playfield.requestFullscreen();
     } catch {
-      fullscreen.disabled = true;
+      fullscreen.hidden = true;
     }
-    canvas.focus({ preventScroll: true });
+    if (!portrait.matches) canvas.focus({ preventScroll: true });
   }
   fullscreen.addEventListener("click", toggleFullscreen);
   get("exit-fullscreen").addEventListener("click", toggleFullscreen);
@@ -876,6 +900,8 @@
 
   reset();
   updateSound();
+  portrait.addEventListener("change", syncOrientation);
+  syncOrientation();
   render();
   requestAnimationFrame(frame);
 })();
