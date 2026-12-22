@@ -1,10 +1,11 @@
-const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const { join } = require("node:path");
-const test = require("node:test");
-const { runInNewContext } = require("node:vm");
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { stripTypeScriptTypes } from "node:module";
 
-const source = readFileSync(join(__dirname, "../src/input.js"), "utf8");
+const source = stripTypeScriptTypes(readFileSync(new URL("../src/input.ts", import.meta.url), "utf8"))
+  .replace("export function createInput", "function createInput") + "\nwindow.ArenaInput = { createInput };";
 
 function setup() {
   class Element extends EventTarget {
@@ -48,7 +49,7 @@ function setup() {
   };
   const modes = [];
   runInNewContext(source, { window, document, navigator: { getGamepads: () => [pad] }, HTMLButtonElement: Element });
-  const input = window.ArenaInput.create({ onModeChange: (mode, family) => modes.push({ mode, family }) });
+  const input = window.ArenaInput.createInput({ onModeChange: (mode, family) => modes.push({ mode, family }) });
 
   function dispatch(node, type, { target, timeStamp, ...fields }) {
     const event = new Event(type, { cancelable: true });
@@ -237,6 +238,8 @@ test("a slow or mismatched flick pair and cancelled movement leave no Dodge edge
 test("pinch prevention is limited to two or more touches involving active gameplay", () => {
   const { touch, buttons, moveZone, screen } = setup();
   assert.equal(touch("touchstart", [buttons.attack]).defaultPrevented, false);
+  assert.equal(touch("touchstart", [moveZone]).defaultPrevented, true);
+  assert.equal(touch("touchmove", [moveZone]).defaultPrevented, true);
   assert.equal(touch("touchstart", [moveZone, buttons.attack]).defaultPrevented, true);
   assert.equal(touch("touchmove", [buttons.attack, moveZone]).defaultPrevented, true);
   assert.equal(touch("touchmove", [screen, screen]).defaultPrevented, false);
@@ -273,4 +276,93 @@ test("difficulty navigation stays native and pause and controller labels follow 
     assert.equal(controllerFamily(), expected);
     assert.equal(input.read().pausePressed, false);
   }
+});
+
+test("Rush tracks its owning press, fast release, accessible click, and cancellation", () => {
+  const { input, key, pointer, buttons } = setup();
+  key("keydown", "KeyQ");
+  let state = input.read();
+  assert.equal(state.rushPressed, true);
+  assert.equal(state.rushHeld, true);
+  pointer(buttons.rush, "pointerdown", 1, 500, 180);
+  pointer(buttons.rush, "pointerup", 1, 500, 180);
+  assert.equal(input.read().rushReleased, false);
+  key("keyup", "KeyQ");
+  state = input.read();
+  assert.equal(state.rushReleased, true);
+  assert.equal(state.rushHeld, false);
+  assert.equal(input.read().rushReleased, false);
+
+  pointer(buttons.rush, "pointerdown", 2, 500, 180);
+  pointer(buttons.rush, "pointerup", 2, 500, 180);
+  state = input.read();
+  assert.equal(state.rushPressed, true);
+  assert.equal(state.rushReleased, true);
+  pointer(buttons.rush, "pointerdown", 3, 500, 180);
+  input.read();
+  pointer(buttons.rush, "pointercancel", 3, 500, 180);
+  state = input.read();
+  assert.equal(state.rushCanceled, true);
+  assert.equal(state.rushReleased, false);
+
+  const click = new Event("click");
+  click.detail = 0;
+  buttons.rush.dispatchEvent(click);
+  state = input.read();
+  assert.equal(state.rushPressed, true);
+  assert.equal(state.rushReleased, true);
+  key("keydown", "KeyQ");
+  input.read();
+  input.clear();
+  key("keyup", "KeyQ");
+  state = input.read();
+  assert.equal(state.rushCanceled, true);
+  assert.equal(state.rushReleased, false);
+});
+
+test("L3 and Rush use fresh controller edges and suppress held inputs after clear", () => {
+  const { input, pad } = setup();
+  pad.connected = true;
+  input.read();
+  pad.axes[0] = 1;
+  pad.buttons[10].pressed = true;
+  pad.buttons[2].pressed = true;
+  let state = input.read();
+  assert.equal(state.x, 1);
+  assert.equal(state.dodgePressed, true);
+  assert.equal(state.rushPressed, true);
+  assert.equal(state.rushHeld, true);
+  assert.equal(input.read().dodgePressed, false);
+  pad.buttons[2].pressed = false;
+  state = input.read();
+  assert.equal(state.rushReleased, true);
+  pad.buttons[2].pressed = true;
+  input.read();
+  input.clear();
+  state = input.read();
+  assert.equal(state.rushCanceled, true);
+  assert.equal(state.rushPressed, false);
+  assert.equal(state.dodgePressed, false);
+  pad.buttons[2].pressed = false;
+  pad.buttons[10].pressed = false;
+  input.read();
+  pad.buttons[10].pressed = true;
+  state = input.read();
+  assert.equal(state.dodgePressed, true);
+  pad.buttons[2].pressed = true;
+  input.read();
+  pad.connected = false;
+  state = input.read();
+  assert.equal(state.rushCanceled, true);
+  assert.equal(state.rushReleased, false);
+});
+
+test("dispose removes input listeners and releases active pointers", () => {
+  const { input, key, pointer, buttons } = setup();
+  pointer(buttons.rush, "pointerdown", 1, 500, 180);
+  input.dispose();
+  assert.equal(buttons.rush.hasPointerCapture(1), false);
+  input.read();
+  key("keydown", "KeyQ");
+  assert.equal(input.read().rushPressed, false);
 });

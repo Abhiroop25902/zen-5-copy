@@ -7,7 +7,12 @@ on:
     paths:
       - index.html
       - style.css
+      - 'dist/**'
       - 'src/**'
+      - 'test/**'
+      - 'package*.json'
+      - tsconfig.json
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
@@ -27,9 +32,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --test
+      - run: npm run build
+      - name: Verify the committed offline bundle
+        run: |
+          git ls-files --error-unmatch dist/game.js dist/game.js.LEGAL.txt
+          git diff --exit-code -- dist
+      - name: Stage the site
+        run: |
+          mkdir _site
+          cp index.html style.css _site/
+          cp -R dist _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

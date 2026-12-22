@@ -1,4 +1,4 @@
-(() => {
+const { draw } = (() => {
   "use strict";
 
   const WIDTH = 480;
@@ -12,7 +12,7 @@
     [191, 237], [164, 235], [141, 230], [120, 225], [98, 216], [81, 205],
     [70, 195], [68, 185], [61, 173], [58, 156], [60, 144], [55, 130],
     [62, 119], [65, 104], [75, 94], [85, 82], [102, 74], [126, 66]
-  ];
+  ].map(([x, y]) => [240 + (x - 240) * 1.1, 147 + (y - 147) * 1.14]);
   const BRAZIERS = [[183, 61], [294, 58]];
 
   let floor;
@@ -176,7 +176,7 @@
       [326, 38, 1.07], [345, 43, 1.13], [363, 54, 1.03], [380, 51, 0.88], [397, 68, 1.10],
       [421, 63, 1.24], [439, 63, 1.0], [459, 65, 1.12], [481, 73, 1.29]
     ];
-    for (const [x, y, s] of farPines) pine(ctx, x, y, s, true);
+    farPines.forEach(([x, y, s], index) => { if (index % 2 === 0) pine(ctx, x, y, s, true); });
     ctx.save();
     ctx.translate(195, 48);
     ctx.scale(1, 0.37);
@@ -202,11 +202,11 @@
     ctx.save();
     path(ctx, COURT);
     ctx.clip();
-    rect(ctx, "#393e35", 55, 52, 370, 192);
+    rect(ctx, "#393e35", 30, 38, 420, 220);
     const colors = ["#4b5043", "#515648", "#4e5446", "#55594a", "#52584a", "#4d5347", "#4a5145", "#575c4e"];
-    for (let y = 52; y < 245; y += 14) {
-      let x = 44 - Math.floor(random() * 30);
-      while (x < 430) {
+    for (let y = 38; y < 260; y += 14) {
+      let x = 22 - Math.floor(random() * 30);
+      while (x < 455) {
         const w = 25 + Math.floor(random() * 22);
         const top = y + Math.floor(random() * 3);
         const depth = 10 + Math.floor(random() * 4);
@@ -243,7 +243,7 @@
     wash.addColorStop(0, "rgba(190, 164, 105, 0.17)");
     wash.addColorStop(0.64, "rgba(130, 138, 104, 0.045)");
     wash.addColorStop(1, "rgba(16, 34, 29, 0.24)");
-    rect(ctx, wash, 53, 52, 375, 192);
+    rect(ctx, wash, 30, 38, 420, 220);
     ctx.restore();
 
     // Broken courses at the two entrances.
@@ -370,7 +370,7 @@
       [63, 218, 0.75], [89, 235, 1.05], [104, 261, 1.21], [131, 254, 0.58],
       [159, 249, 0.68], [181, 262, 0.84], [304, 256, 0.8], [336, 250, 0.87],
       [385, 246, 1.14], [418, 231, 0.91], [436, 192, 0.49], [443, 162, 0.85], [430, 124, 0.74], [408, 81, 0.91]
-    ]) boulder(ctx, x, y, s);
+    ].filter(([x, y], index) => index % 2 === 0 && (Math.abs((x - 240) / 195) ** 3 + Math.abs((y - 147) / 101) ** 3 > 1))) boulder(ctx, x, y, s);
     const tufts = [
       [40, 118], [50, 139], [48, 150], [29, 159], [45, 170], [32, 189], [47, 200], [71, 217], [77, 221],
       [102, 232], [114, 239], [133, 244], [147, 243], [153, 251], [162, 258], [181, 250], [190, 263],
@@ -378,13 +378,16 @@
       [401, 227], [410, 230], [422, 210], [433, 207], [432, 187], [441, 177], [429, 153], [432, 142],
       [433, 128], [420, 113], [410, 90], [383, 69], [345, 63], [330, 60], [152, 63], [126, 74], [108, 80], [80, 89]
     ];
-    tufts.forEach(([x, y], index) => grass(ctx, x, y, 0.65 + (index % 4) * 0.12, index % 3 === 0, index % 2 === 0));
+    tufts.forEach(([x, y], index) => {
+      if (index % 3 === 0 && Math.abs((x - 240) / 195) ** 3 + Math.abs((y - 147) / 101) ** 3 > 1)
+        grass(ctx, x, y, 0.65 + (index % 4) * 0.12, index % 3 === 0, index % 2 === 0);
+    });
     for (const [x, y, size, warm] of [
       [40, 145, 1, false], [51, 208, 1.3, true], [68, 232, 1.2, false], [115, 250, 1.3, true], [139, 268, 1.5, false],
       [166, 252, 0.95, true], [194, 268, 1.2, false], [298, 258, 1.2, true], [361, 255, 1.4, false],
       [403, 246, 1.3, true], [423, 225, 1, true], [447, 192, 1.35, false], [445, 144, 1.2, true],
       [421, 99, 0.98, false], [391, 76, 0.9, false], [114, 82, 0.92, false]
-    ]) fern(ctx, x, y, size, warm);
+    ].filter(([x, y], index) => index % 2 === 0 && (Math.abs((x - 240) / 195) ** 3 + Math.abs((y - 147) / 101) ** 3 > 1))) fern(ctx, x, y, size, warm);
 
     // Dry leaves collect near the entrance and weathered borders.
     for (const [x, y] of [[71, 114], [74, 117], [90, 103], [102, 91], [165, 81], [191, 75], [200, 76], [248, 60],
@@ -425,8 +428,8 @@
     ctx.clip();
     rect(ctx, mortar, 0, 0, WIDTH, HEIGHT);
     const random = seededRandom();
-    for (let y = 51, row = 0; y < 243; y += height, row++) {
-      for (let x = 36 - (row % 2) * width / 2; x < 428; x += width) {
+    for (let y = 38, row = 0; y < 260; y += height, row++) {
+      for (let x = 20 - (row % 2) * width / 2; x < 455; x += width) {
         const color = tiles[Math.floor(random() * tiles.length)];
         const right = x + width - 2;
         const bottom = y + height - 2;
@@ -478,7 +481,7 @@
       cloisterArch(ctx, x, base);
     }
     const random = seededRandom();
-    for (let i = 0; i < 310; i++) {
+    for (let i = 0; i < 150; i++) {
       const x = random() * WIDTH;
       const y = 64 + random() * 205;
       const length = 4 + random() * 18;
@@ -576,5 +579,7 @@
     scenery.animate?.(ctx, time);
   }
 
-  window.ArenaTerrain = { draw };
+  return { draw };
 })();
+
+export { draw };

@@ -1,50 +1,78 @@
-(() => {
-  "use strict";
+import * as defaultTower from "./tower.ts";
+import type { Difficulty } from "./tower.ts";
+import type { GameMode, UIHandlers, UIView } from "./ui.tsx";
+import type { InputActions, createInput } from "./input.ts";
 
-  const canvas = document.getElementById("arena");
-  const ctx = canvas.getContext("2d", { alpha: false });
-  const { drawPlayer, drawEnemy, drawSwing } = window.ArenaSprites;
-  const { floors, enemyTypes, enemyAttacks, skills, difficulties, bossRules, playerStats, floorPoints, resolveDamage } = window.ArenaTower;
-  const terrain = window.ArenaTerrain;
-  const arenaAudio = window.ArenaAudio;
-  ctx.scale(canvas.width / 480, canvas.height / 270);
-  const get = id => document.getElementById(id);
+type Phase = { threshold?: number; damageTaken?: number; moves: string[];
+  summons?: (typeof defaultTower.floors)[number]["spawns"] };
+type Skill = "rush" | "bell";
+type FloorEntry = { health: number; seed: number; cooldowns?: Record<Skill, number> };
+type Run = { floor: number; score: number; difficulty: Difficulty; mode: GameMode; elapsed: number;
+  entry?: FloorEntry & { score: number } };
+type ArenaPoint = { x: number; y: number };
+type ImpactRing = ArenaPoint & { radius: number; age: number; duration: number; color: string;
+  fixedRadius?: boolean; angle?: number; lane?: number };
 
-  const healthValue = get("health-value");
-  const healthMeter = get("health-meter");
-  const healthFill = get("health-fill");
-  const floorLabel = get("wave-label");
-  const floorNotice = get("wave-notice");
-  const enemyCount = get("enemy-count");
-  const outcome = get("outcome");
-  const clearPanel = get("clear-panel");
+interface GameServices {
+  document: Document;
+  matchMedia: typeof matchMedia;
+  storage: Pick<Storage, "getItem" | "setItem">;
+  mount: (handlers: UIHandlers) => { render(view: UIView): void; destroy(): void };
+  makeInput: typeof createInput;
+  audio: typeof import("./audio.js").arenaAudio;
+  sprites: typeof import("./sprites.js");
+  terrain: typeof import("./terrain.js");
+  tower?: typeof defaultTower;
+}
+
+export function createGame({ document, matchMedia, storage, mount, makeInput, audio: arenaAudio,
+  sprites: { drawPlayer, drawEnemy, drawSwing }, terrain, tower = defaultTower }: GameServices) {
+  const { floors, enemyTypes, enemyAttacks, skills, difficulties, bossRules, playerStats, floorPoints,
+    resolveDamage, scaledEnemyHealth, arenaView: view } = tower;
+  const ui = mount({ start: startGame, selectDifficulty, pause: togglePause, resume: togglePause,
+    advance: advanceFloor, retry: retryFloor, replay, reset: restart, unlockAudio: unlockSound,
+    fullscreen: toggleFullscreen, sound(detail) { toggleSound(); if (detail > 0) focusScreen(); } });
+  const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const canvas = get<HTMLCanvasElement>("arena");
+  const ctx = canvas.getContext("2d", { alpha: false })!;
   const continueButton = get("continue-floor");
-  const retryButton = get("retry");
+  const retryButton = get<HTMLButtonElement>("retry");
   const replayButton = get("replay");
   const startPanel = get("start-panel");
-  const startButton = get("start-game");
-  const pausePanel = get("pause-panel");
-  const pauseButton = get("pause");
+  const startButton = get<HTMLButtonElement>("start-game");
   const resumeButton = get("resume");
-  const bossHud = get("boss-hud");
-  const bossHealth = get("boss-health");
-  const bossCharge = get("boss-charge");
   const playfield = get("playfield");
   const screen = get("screen");
   const rotatePrompt = get("rotate-prompt");
-  const fullscreen = get("fullscreen");
-  const sound = get("sound");
-  const audioUnlock = get("audio-unlock");
+  const disposals: (() => void)[] = [];
+  const listen = (target: EventTarget, name: string, handler: EventListener) => {
+    target.addEventListener(name, handler);
+    disposals.push(() => target.removeEventListener(name, handler));
+  };
+  let disposed = false;
+  const hud: UIView = {
+    mode: "title", difficulty: "medium", portrait: false, health: playerStats.maxHealth,
+    maxHealth: playerStats.maxHealth, floor: 1, totalFloors: floors.length, enemies: 0, bossFloor: false, boss: null,
+    cooldowns: { rush: { remaining: 0, total: skills.rush.cooldown }, bell: { remaining: 0, total: skills.bell.cooldown } },
+    hints: { move: "", attack: "", rush: "", bell: "", keyboard: true }, notice: "", soundEnabled: arenaAudio.enabled,
+    audioUnlock: false, fullscreenAvailable: Boolean(document.fullscreenEnabled && playfield.requestFullscreen),
+    fullscreenActive: false, clear: { title: "", copy: "" },
+    result: { title: "", copy: "", difficulty: "", score: "", best: "", legacyBest: "", retry: "", replay: "" }
+  };
+  let hudDirty = true;
+  const commit = () => {
+    if (disposed || !hudDirty) return;
+    hudDirty = false;
+    ui.render({ ...hud });
+  };
   const portrait = matchMedia("(orientation: portrait)");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const primaryTouch = matchMedia("(pointer: coarse)");
-  const combatLabels = { attack: "Attack", rush: "Shield Rush", bell: "Bellbreaker" };
   const inputHints = {
     keyboard: { move: "Move with WASD or the arrow keys.", attack: "J / Space", rush: "Q", bell: "E" },
-    touch: { move: "Touch and drag on the left side to move.", attack: "", rush: "", bell: "" },
-    gamepad: { move: "Move with the left stick or directional pad.", attack: "South", rush: "West", bell: "North" }
+    touch: { move: "Touch and drag on the left side to move. Double-flick the joystick to Dodge.", attack: "", rush: "", bell: "" },
+    gamepad: { move: "Move with the left stick or directional pad. Press the left stick to Dodge.", attack: "South", rush: "West", bell: "North" }
   };
-  const view = { x: 240, y: 147, radiusX: 175, radiusY: 87 };
   const groundY = 0.78;
   const playerSpeed = 101;
   const riseStep = 3;
@@ -53,19 +81,19 @@
   const legacyScoreKey = "moss-and-mace-tower-v1-best";
   const bestScoreKey = difficulty => `briar-stair-tower-v2-best-${difficulty}`;
   const attacks = [
-    { duration: 0.29, contact: 0.36, wind: 0.20, range: 33, halfAngle: 0.83, damage: 8,
-      push: 46, advance: 6, pause: 0.028, sound: "sweep", impact: "impact" },
-    { duration: 0.33, contact: 0.36, wind: 0.22, range: 34, halfAngle: 0.90, damage: 9,
-      push: 48, advance: 6, pause: 0.028, sound: "reverse", impact: "impact" },
-    { duration: 0.33, contact: 0.36, wind: 0.22, range: 35, halfAngle: 0.81, damage: 10,
-      push: 44, advance: 7, pause: 0.028, sound: "drive", impact: "impact" },
+    { duration: 0.29, contact: 0.36, wind: 0.20, range: 33, halfAngle: 1.00, damage: 8,
+      push: 39, advance: 5, pause: 0.028, sound: "sweep", impact: "impact" },
+    { duration: 0.33, contact: 0.36, wind: 0.22, range: 37, halfAngle: 1.08, damage: 9,
+      push: 40, advance: 6, pause: 0.028, sound: "reverse", impact: "impact" },
+    { duration: 0.33, contact: 0.36, wind: 0.22, range: 38, halfAngle: 1.04, damage: 10,
+      push: 42, advance: 7, pause: 0.028, sound: "drive", impact: "impact" },
     { duration: 0.21, contact: 0.42, wind: 0.15, range: 37, halfAngle: 0.98, damage: 16,
       push: 37, advance: 5, pause: 0.040, sound: "rise", impact: "riseImpact" },
     { duration: 0.35, contact: 0.16, wind: 0.02, range: 42, halfAngle: 1.22, damage: 22,
-      push: 104, advance: 6, pause: 0.054, sound: "downstroke", impact: "slam" }
+      push: 112, advance: 6, pause: 0.054, sound: "downstroke", impact: "slam" }
   ];
   const skillAttacks = {
-    rush: { ...skills.rush, step: 0, wind: 0.12, contact: 0.69, advance: skills.rush.reach - 15,
+    rush: { ...skills.rush, step: 0, wind: 0.12, contact: 0.69, advance: skills.rush.reach - skills.rush.shieldOffset,
       pause: 0.038, sound: "rush", impact: "riseImpact" },
     bell: { ...skills.bell, step: 2, wind: 0.24, contact: 0.57, advance: 0,
       pause: 0.060, sound: "drive", impact: "bell" }
@@ -73,12 +101,18 @@
   const approaches = [0, 0, -0.95, 0.95, -1.65, 1.65];
   const hurtDuration = 0.29;
   const enemyStrikeDuration = 0.18;
-  let run, player, enemies, boss, projectiles, hazards, rings, particles, numbers, engaged;
-  let time, announcement, hitPause, shake, attackBuffer, rushBuffer, lastTimestamp;
+  let run: Run;
+  let player, enemies, boss, projectiles, hazards, particles, numbers;
+  let rings: ImpactRing[];
+  let engaged: boolean;
+  let time: number, announcement: number, hitPause: number, shake: number, attackBuffer: number, rushBuffer: number;
+  let lastTimestamp: number | undefined;
   let randomSeed;
-  let landscapeFocus;
+  let landscapeFocus: HTMLElement | null = null;
   let controllerNeedsAudio = false;
-  let selectedDifficulty = "medium";
+  let selectedDifficulty: Difficulty = "medium";
+  let rushAiming = false;
+  let queuedRushAngle: number | undefined;
   const bestScores = {};
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -100,8 +134,9 @@
     }
   }
 
-  function makeEnemy({ type, x, y }, index, phases, leader) {
-    const { health, speed, attacks, frontalArmor } = enemyTypes[type];
+  function makeEnemy({ type, x, y }, index: number, phases?: Phase[], leader?) {
+    const { health: baseHealth, speed, attacks, frontalArmor } = enemyTypes[type];
+    const health = scaledEnemyHealth(baseHealth, run.difficulty, run.floor);
     const moves = phases?.[0]?.moves ?? attacks;
     return {
       type, x, y, health, maxHealth: health, speed: speed * randomBetween(0.94, 1.06), moves, frontalArmor,
@@ -113,23 +148,14 @@
     };
   }
 
-  function setMode(mode) {
-    run.mode = mode;
-    if (screen.dataset) screen.dataset.mode = mode;
-    const playing = mode === "play";
-    canvas.tabIndex = playing ? 0 : -1;
-    const combat = screen.querySelector?.(".combat-controls");
-    if (combat) combat.inert = !playing;
-    get("move-zone").inert = !playing;
-    pauseButton.hidden = !playing;
-    startPanel.hidden = mode !== "title";
-    pausePanel.hidden = mode !== "paused";
-    if (mode !== "clear") clearPanel.hidden = true;
-    if (mode !== "won" && mode !== "lost") outcome.hidden = true;
+  function setMode(mode: GameMode) {
+    run.mode = hud.mode = mode;
+    hudDirty = true;
   }
 
-  function enterFloor(entry) {
+  function enterFloor(entry: FloorEntry) {
     input.clear();
+    cancelInputs();
     const cooldowns = entry.cooldowns ?? { rush: 0, bell: 0 };
     run.entry = { ...entry, score: run.score, cooldowns: { ...cooldowns } };
     randomSeed = entry.seed;
@@ -148,87 +174,67 @@
     rings = [];
     particles = [];
     numbers = [];
-    floorNotice.hidden = clearPanel.hidden = outcome.hidden = true;
+    hud.notice = "";
     const floor = floors[run.floor];
-    enemies = floor.spawns.map((spawn, index) => makeEnemy(spawn, index, index === 0 && floor.phases));
+    hud.bossFloor = Boolean(floor.phases);
+    enemies = floor.spawns.map((spawn, index) => makeEnemy(spawn, index, index === 0 ? floor.phases : undefined));
     boss = floor.phases ? enemies[0] : null;
-    const thresholds = get("boss-thresholds");
-    if (thresholds?.replaceChildren) {
-      thresholds.replaceChildren(...(boss?.phases.slice(1).map(phase => {
-        const marker = document.createElement("span");
-        marker.style.left = phase.threshold * 100 + "%";
-        return marker;
-      }) ?? []));
-    }
     updateHud();
     updateCooldowns();
   }
 
-  function reset(difficulty = selectedDifficulty) {
-    run = { floor: 0, score: 0, difficulty };
+  function reset(difficulty: Difficulty = selectedDifficulty) {
+    run = { floor: 0, score: 0, difficulty, elapsed: 0, mode: "title" };
     enterFloor({ health: playerStats.maxHealth, seed: Math.random() * 0x100000000 >>> 0 });
   }
 
   function updateBossHud() {
-    bossHud.hidden = !boss || boss.health <= 0 || run.mode === "title";
-    if (bossHud.hidden) return;
-    get("boss-name").textContent = enemyTypes[boss.type].label;
-    bossHealth.max = boss.maxHealth;
-    bossHealth.value = boss.health;
-    bossCharge.hidden = !(boss.windup > 0 && enemyAttacks[boss.attackType].heavy);
-    if (!bossCharge.hidden) bossCharge.value = 1 - boss.windup / boss.windupDuration;
-    get("boss-status").textContent = boss.exposed > 0 ? "Staggered"
-      : !bossCharge.hidden ? "Break the charge"
-        : boss.phaseIndex === boss.phases.length - 1 ? "Desperate" : "";
+    const charge = boss?.windup > 0 && enemyAttacks[boss.attackType].heavy
+      ? Math.floor(32 * (1 - boss.windup / boss.windupDuration)) / 32 : null;
+    const status = boss?.exposed > 0 ? "Staggered" : charge !== null ? "Break the charge" : "";
+    const current = hud.boss;
+    if (!boss || boss.health <= 0 || run.mode === "title") {
+      if (current) { hud.boss = null; hudDirty = true; }
+    } else if (!current || current.health !== boss.health || current.charge !== charge || current.status !== status
+      || current.maxHealth !== boss.maxHealth || current.name !== enemyTypes[boss.type].label) {
+      hud.boss = { name: enemyTypes[boss.type].label, health: boss.health, maxHealth: boss.maxHealth, charge, status,
+        thresholds: boss.phases.slice(1).map(phase => phase.threshold) };
+      hudDirty = true;
+    }
   }
 
   function updateHud() {
-    healthValue.textContent = player.health + " / " + playerStats.maxHealth;
-    healthMeter.setAttribute("aria-valuenow", player.health);
-    const healthPercent = 100 * player.health / playerStats.maxHealth;
-    healthMeter.classList.toggle("low", healthPercent <= 30);
-    healthFill.style.width = healthPercent + "%";
-    const left = enemies.filter(enemy => enemy.health > 0).length;
-    floorLabel.textContent = `Floor ${run.floor + 1} / ${floors.length}`;
-    enemyCount.textContent = left === 1 ? "1 foe remaining" : left + " foes remaining";
+    hud.health = player.health;
+    hud.floor = run.floor + 1;
+    hud.enemies = enemies.filter(enemy => enemy.health > 0).length;
+    hudDirty = true;
     updateBossHud();
   }
 
   function updateCooldowns() {
-    for (const skill of ["rush", "bell"]) {
-      const remaining = player.cooldowns[skill];
-      const status = get(skill + "-status");
-      const text = remaining > 0 ? Math.ceil(remaining) + "s" : "Ready";
-      if (status.textContent !== text) status.textContent = text;
-      const button = get("touch-" + skill);
-      button.style.setProperty("--cooldown-progress", remaining / skillAttacks[skill].cooldown);
-      button.classList.toggle("cooldown", remaining > 0);
+    for (const skill of ["rush", "bell"] as const) {
+      const total = skillAttacks[skill].cooldown;
+      const remaining = Math.ceil(player.cooldowns[skill] * 20) / 20;
+      if (hud.cooldowns[skill].remaining !== remaining) {
+        hud.cooldowns = { ...hud.cooldowns, [skill]: { remaining, total } };
+        hudDirty = true;
+      }
     }
   }
 
-  function updateInputHints(mode, family) {
+  function updateInputHints(mode?, family?) {
     const activeMode = mode ?? (primaryTouch.matches ? "touch" : "keyboard");
     const familyHints = family === "xbox" ? { attack: "A", rush: "X", bell: "Y" }
       : family === "playstation" ? { attack: "×", rush: "□", bell: "△" } : null;
-    const spoken = family === "playstation" ? { attack: "Cross", rush: "Square", bell: "Triangle" } : null;
-    const hints = { ...inputHints[activeMode], ...familyHints };
-    const actionHints = [];
-    for (const [action, name] of Object.entries(combatLabels)) {
-      const binding = hints[action];
-      const label = binding ? `${name} (${spoken?.[action] ?? binding})` : name;
-      get(action + "-binding").textContent = binding;
-      get("touch-" + action).title = label;
-      actionHints.push(label);
-    }
-    canvas.setAttribute("aria-label", `The Briar Stair arena. ${hints.move} ${actionHints.join(". ")}.`);
-    sound.title = activeMode === "keyboard" ? "Toggle sound (M)" : "Toggle sound";
-    get("reset").title = activeMode === "keyboard" ? "Reset to Floor 1 (R)" : "Reset to Floor 1";
+    const spoken = family === "playstation" ? { spokenAttack: "Cross", spokenRush: "Square", spokenBell: "Triangle" } : null;
+    hud.hints = { ...inputHints[activeMode], ...familyHints, ...spoken, keyboard: activeMode === "keyboard" };
+    hudDirty = true;
   }
 
   function announce(message, duration) {
     announcement = duration;
-    floorNotice.textContent = message;
-    floorNotice.hidden = false;
+    hud.notice = message;
+    hudDirty = true;
   }
 
   function stopCombat() {
@@ -239,7 +245,8 @@
     player.dodge = null;
     projectiles = [];
     hazards = [];
-    floorNotice.hidden = true;
+    hud.notice = "";
+    hudDirty = true;
   }
 
   function finish(won) {
@@ -249,9 +256,9 @@
     let bestScore = bestScores[run.difficulty] ?? 0;
     let legacyScore = 0;
     try {
-      const stored = Number(localStorage.getItem(key));
+      const stored = Number(storage.getItem(key));
       if (Number.isSafeInteger(stored)) bestScore = Math.max(bestScore, stored);
-      const legacy = Number(localStorage.getItem(legacyScoreKey));
+      const legacy = Number(storage.getItem(legacyScoreKey));
       if (Number.isSafeInteger(legacy)) legacyScore = legacy;
     } catch {
       // The current session still keeps its best score.
@@ -260,26 +267,21 @@
     if (newBest) {
       bestScore = run.score;
       try {
-        localStorage.setItem(key, String(bestScore));
+        storage.setItem(key, String(bestScore));
       } catch {
         // Keep the best in memory when storage is unavailable.
       }
     }
     bestScores[run.difficulty] = bestScore;
-    get("outcome-title").textContent = won ? "Tower cleared" : "The Paladin fell";
-    get("outcome-copy").textContent = `${won ? `${floors.length} floors cleared` : `Defeated on Floor ${run.floor + 1}`}${newBest ? " · New personal best" : ""}`;
-    get("result-difficulty").textContent = difficulties[run.difficulty].label;
-    get("score-summary").hidden = false;
-    get("legacy-score-summary").hidden = legacyScore <= 0;
-    get("result-score").textContent = run.score.toLocaleString();
-    get("result-best").textContent = bestScore.toLocaleString();
-    get("result-legacy-best").textContent = legacyScore.toLocaleString();
-    retryButton.hidden = won;
-    retryButton.textContent = `Retry Floor ${run.floor + 1}`;
-    replayButton.textContent = won ? "Play Again" : "Reset to Floor 1";
-    outcome.hidden = false;
-    (won ? replayButton : retryButton).focus({ preventScroll: true });
+    hud.result = {
+      title: won ? "Tower cleared" : "The Paladin fell",
+      copy: `${won ? `${floors.length} floors cleared` : `Defeated on Floor ${run.floor + 1}`}${newBest ? " · New personal best" : ""}`,
+      difficulty: difficulties[run.difficulty].label, score: run.score.toLocaleString(),
+      best: bestScore.toLocaleString(), legacyBest: legacyScore > 0 ? legacyScore.toLocaleString() : "",
+      retry: `Retry Floor ${run.floor + 1}`, replay: won ? "Play Again" : "Reset to Floor 1"
+    };
     updateHud();
+    focusScreen();
   }
 
   function clearFloor() {
@@ -293,11 +295,9 @@
     stopCombat();
     const healed = Math.min(clearHeal, playerStats.maxHealth - player.health);
     player.health += healed;
-    get("clear-title").textContent = `Floor ${run.floor + 1} cleared`;
-    get("clear-copy").textContent = healed ? `+${healed} health` : "Full health";
-    clearPanel.hidden = false;
-    continueButton.focus({ preventScroll: true });
+    hud.clear = { title: `Floor ${run.floor + 1} cleared`, copy: healed ? `+${healed} health` : "Full health" };
     updateHud();
+    focusScreen();
   }
 
   function advanceFloor() {
@@ -305,20 +305,21 @@
     run.floor++;
     enterFloor({ health: player.health, seed: randomSeed });
     announce(floors[run.floor].name, 1.25);
-    canvas.focus({ preventScroll: true });
+    focusScreen();
   }
 
   function retryFloor() {
-    if (portrait.matches || run.mode !== "lost") return;
+    if (portrait.matches || run.mode !== "lost" || !run.entry) return;
     run.score = run.entry.score;
     enterFloor(run.entry);
-    canvas.focus({ preventScroll: true });
+    focusScreen();
   }
 
   function updateSound() {
-    sound.setAttribute("aria-pressed", String(arenaAudio.enabled));
-    get("sound-label").textContent = arenaAudio.enabled ? "Sound on" : "Sound off";
-    audioUnlock.hidden = !controllerNeedsAudio || !arenaAudio.enabled || arenaAudio.ready;
+    hud.soundEnabled = arenaAudio.enabled;
+    hud.audioUnlock = controllerNeedsAudio && arenaAudio.enabled && !arenaAudio.ready;
+    hudDirty = true;
+    commit();
   }
 
   function unlockSound() {
@@ -355,7 +356,7 @@
   }
 
   function damageNumber(actor, damage, kind) {
-    const value = kind === "crit" ? `CRIT ${damage}` : String(damage);
+    const value = String(damage);
     numbers.push({ x: actor.x, y: actor.y - 26, value, life: 0.70, kind });
   }
 
@@ -387,7 +388,14 @@
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const exposure = enemy.exposed > 0 ? bossRules.bonusDamage : 1;
-    const base = spec.damage * (armored ? enemy.frontalArmor : 1) * exposure;
+    let phaseDamage = 1;
+    // Stagger delays new moves and summons, but cannot delay resistance already earned by lost health.
+    for (const phase of enemy.phases ?? []) {
+      if (phase.threshold !== undefined && enemy.lowestHealth <= enemy.maxHealth * phase.threshold) {
+        phaseDamage = phase.damageTaken ?? 1;
+      }
+    }
+    const base = spec.damage * (armored ? enemy.frontalArmor : 1) * exposure * phaseDamage;
     const { damage, critical } = resolveDamage(base, playerStats, combatRandom());
     enemy.health = Math.max(0, enemy.health - damage);
     enemy.flash = 0.115;
@@ -409,8 +417,9 @@
       enemy.charge = null;
       enemy.cooldown = Math.max(enemy.cooldown, 0.24);
       if (attack.skill !== "rush") {
-        enemy.vx = dx * spec.push + (enemy.x - player.x) * 0.65;
-        enemy.vy = dy * spec.push * groundY + (enemy.y - player.y) * 0.65;
+        const spread = finisher ? 0.65 : 0.18;
+        enemy.vx = dx * spec.push + (enemy.x - player.x) * spread;
+        enemy.vy = dy * spec.push * groundY + (enemy.y - player.y) * spread;
       }
     }
     const style = critical ? "crit" : finisher ? "heavy" : "hit";
@@ -438,7 +447,7 @@
     const spec = attack.skill ? skillAttacks[attack.skill] : attacks[attack.step];
     const bell = attack.skill === "bell";
     if (bell) {
-      rings.push({ x: player.x, y: player.y, radius: spec.reach, age: 0, duration: 0.30, color: "#e5e8a6" });
+      rings.push({ x: player.x, y: player.y, radius: spec.reach, age: 0, duration: 0.30, color: "#e5e8a6", fixedRadius: true });
       arenaAudio.play(spec.impact);
     }
     let hit = false;
@@ -469,12 +478,11 @@
     return lo;
   }
 
-  function moveRush(attack, advance) {
-    if (advance <= 0 || attack.stopped) return;
+  function traceRush(angle: number, advance: number) {
     const spec = skillAttacks.rush;
-    const dx = Math.cos(attack.angle);
-    const dy = Math.sin(attack.angle);
-    const candidates = [];
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const candidates: { enemy: (typeof enemies)[number]; contact: number; armored: boolean }[] = [];
     let travel = wallTravel(player, dx, dy * groundY, advance);
     for (const enemy of enemies) {
       if (enemy.health <= 0 || enemy.retreat > 0) continue;
@@ -489,6 +497,13 @@
       if (armored && enemy.windup > 0) travel = contact;
       else travel = Math.min(travel, contact + wallTravel(enemy, dx, dy * groundY, travel - contact));
     }
+    return { travel, dx, dy, candidates };
+  }
+
+  function moveRush(attack, advance: number) {
+    if (advance <= 0 || attack.stopped) return;
+    const { travel, dx, dy, candidates } = traceRush(attack.angle, advance);
+    const spec = skillAttacks.rush;
     attack.stopped = travel < advance - 0.02;
     let hit = false;
     let defeated = false;
@@ -535,12 +550,12 @@
     attackBuffer = 0;
   }
 
-  function startSkill(skill) {
+  function startSkill(skill: "rush" | "bell", angle = player.angle) {
     const spec = skillAttacks[skill];
-    player.attack = { skill, step: spec.step, angle: player.angle, elapsed: 0, phase: 0, contact: spec.contact,
+    player.attack = { skill, step: spec.step, angle, elapsed: 0, phase: 0, contact: spec.contact,
       origin: { x: player.x, y: player.y } };
+    clearRush();
     if (skill === "rush") {
-      rushBuffer = 0;
       player.attack.hit = new Set();
       player.attack.pushing = new Set();
     }
@@ -549,7 +564,7 @@
     player.comboWindow = attackBuffer = 0;
   }
 
-  function updatePlayer(dt, actions) {
+  function updatePlayer(dt: number, actions: InputActions) {
     const { x: dx, y: dy } = actions;
     player.speed = Math.hypot(dx, dy);
     player.moving = false;
@@ -581,15 +596,15 @@
       if (Math.abs(Math.abs(dx) - Math.abs(dy)) > player.speed * 0.12) player.horizontal = Math.abs(dx) > Math.abs(dy);
     }
     if (!player.attack && !player.dodge) {
-      if ((actions.rushPressed || rushBuffer > 0) && player.cooldowns.rush === 0) startSkill("rush");
+      if (rushBuffer > 0 && player.cooldowns.rush === 0) startSkill("rush", queuedRushAngle);
       else if (actions.bellPressed && player.cooldowns.bell === 0) startSkill("bell");
-      else if (actions.dodgeDirection) {
-        const { x, y } = actions.dodgeDirection;
-        const direction = Math.atan2(y, x);
+      else if (actions.dodgeDirection || actions.dodgePressed) {
+        clearRush();
+        const direction = actions.dodgeDirection ? Math.atan2(actions.dodgeDirection.y, actions.dodgeDirection.x) : player.angle;
         player.angle = player.walkAngle = direction;
         player.dodge = { angle: direction, elapsed: 0, moved: false };
       }
-      else if (attackBuffer > 0 || actions.attackHeld) startAttack();
+      else if (!rushAiming && (attackBuffer > 0 || actions.attackHeld)) startAttack();
     }
 
     const x = player.x;
@@ -776,8 +791,8 @@
     enemy.charge = null;
     enemy.cooldown = bossRules.transition;
     enemy.transition = bossRules.transition;
-    for (const spawn of next.summons ?? []) enemies.push(makeEnemy(spawn, enemies.length, null, enemy));
-    announce(enemy.phaseIndex === enemy.phases.length - 1 ? "Desperate" : "The boss changes tactics", 0.85);
+    for (const spawn of next.summons ?? []) enemies.push(makeEnemy(spawn, enemies.length, undefined, enemy));
+    if (enemy.phaseIndex < enemy.phases.length - 1) announce("The boss changes tactics", 0.85);
     updateHud();
   }
 
@@ -917,11 +932,31 @@
     }
   }
 
-  function update(dt, actions) {
+  function clearRush() {
+    rushAiming = false;
+    rushBuffer = 0;
+    queuedRushAngle = undefined;
+  }
+
+  function cancelInputs() {
+    clearRush();
+    attackBuffer = 0;
+  }
+
+  function update(dt: number, actions: InputActions) {
     time += dt;
     if (run.mode === "play" && actions.attackPressed) attackBuffer = 0.22;
-    if (run.mode === "play" && actions.rushPressed && player.attack && !player.attack.skill
-      && player.cooldowns.rush === 0) rushBuffer = skills.rush.buffer;
+    if (actions.rushCanceled || player.hurt) clearRush();
+    if (run.mode === "play" && !player.hurt && !player.dodge && !player.attack?.skill) {
+      // A cancellation and the next press can both arrive between frames. Cancel the old aim first.
+      if (actions.rushPressed && player.cooldowns.rush === 0) rushAiming = true;
+      if (actions.rushReleased && rushAiming) {
+        queuedRushAngle = !player.attack && hitPause <= 0 && (actions.x || actions.y)
+          ? Math.atan2(actions.y, actions.x) : player.angle;
+        rushAiming = false;
+        rushBuffer = skills.rush.buffer;
+      }
+    }
     if (hitPause > 0) {
       hitPause -= dt;
       return;
@@ -929,7 +964,7 @@
     shake = Math.max(0, shake - dt);
     if (announcement > 0) {
       announcement -= dt;
-      if (announcement <= 0) floorNotice.hidden = true;
+      if (announcement <= 0) { hud.notice = ""; hudDirty = true; }
     }
 
     if (run.mode === "play") {
@@ -1023,7 +1058,7 @@
     ctx.restore();
   }
 
-  function drawRing(x, y, radius, color, opacity, fill) {
+  function drawRing(x, y, radius, color, opacity, fill = false) {
     ctx.save();
     ctx.globalAlpha = opacity;
     ctx.beginPath();
@@ -1039,7 +1074,31 @@
     ctx.restore();
   }
 
+  function drawRushPreview() {
+    const { halfWidth, shieldOffset, advance } = skillAttacks.rush;
+    const length = traceRush(player.angle, advance).travel + shieldOffset;
+    ctx.save();
+    ctx.beginPath();
+    for (let side = 0; side < 48; side++) {
+      const angle = side * Math.PI / 24;
+      const point = (value: number) => Math.sign(value) * Math.abs(value) ** (2 / 3);
+      ctx.lineTo(view.x + view.radiusX * point(Math.cos(angle)), view.y + view.radiusY * point(Math.sin(angle)));
+    }
+    ctx.closePath();
+    ctx.clip();
+    ctx.translate(player.x, player.y);
+    ctx.scale(1, groundY);
+    ctx.rotate(player.angle);
+    ctx.fillStyle = "#d9e5a642";
+    ctx.strokeStyle = "#edf3bd";
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(0, -halfWidth, length, 2 * halfWidth);
+    ctx.strokeRect(0, -halfWidth, length, 2 * halfWidth);
+    ctx.restore();
+  }
+
   function drawSkillEffects() {
+    if (rushAiming && !player.attack && !player.dodge) drawRushPreview();
     const attack = player.attack;
     if (attack?.skill === "bell" && attack.phase < attack.contact) {
       drawRing(player.x, player.y, skills.bell.reach, "#e5e8a6", 0.25 + attack.phase * 0.7, true);
@@ -1061,12 +1120,12 @@
     for (const ring of rings) {
       const phase = ring.age / ring.duration;
       if (!ring.lane) {
-        drawRing(ring.x, ring.y, ring.radius * (0.5 + 0.55 * phase), ring.color, 1 - phase, true);
+        drawRing(ring.x, ring.y, ring.fixedRadius ? ring.radius : ring.radius * (0.5 + 0.55 * phase), ring.color, 1 - phase, true);
       } else {
         ctx.save();
         ctx.translate(ring.x, ring.y);
         ctx.scale(1, groundY);
-        ctx.rotate(ring.angle);
+        ctx.rotate(ring.angle ?? 0);
         ctx.fillStyle = ring.color;
         ctx.globalAlpha = (1 - phase) * 0.27;
         ctx.fillRect(0, -ring.lane, ring.radius, ring.lane * 2);
@@ -1079,8 +1138,10 @@
   }
 
   function render() {
-    terrain.draw(ctx, time, floors[run.floor].theme);
+    if (disposed || document.hidden || portrait.matches) return;
     ctx.save();
+    ctx.setTransform(canvas.width / 480, 0, 0, canvas.height / 270, 0, 0);
+    terrain.draw(ctx, time, floors[run.floor].theme);
     if (shake > 0 && !reducedMotion.matches) {
       ctx.translate(Math.round(Math.sin(time * 237) * shake * 12), Math.round(Math.cos(time * 189) * shake * 8));
     }
@@ -1089,13 +1150,13 @@
     const actors = [player, ...enemies].sort((a, b) => a.y - b.y);
     for (const actor of actors) {
       if (actor === player) {
-        const { walkAngle, moving, speed, walk, attack, flash, hurt, dodge } = player;
+        const { walkAngle, moving, speed, walk, attack, flash, hurt } = player;
         if (attack && Math.sin(attack.angle) < -0.5) drawSwing(ctx, actor.x, actor.y, attack);
-        drawPlayer(ctx, actor.x, actor.y, { angle: walkAngle, moving, speed, walk, attack, dodge, time, hurt, flash: flash / 0.15 });
+        drawPlayer(ctx, actor.x, actor.y, { angle: walkAngle, moving, speed, walk, attack, time, hurt, flash: flash / 0.15 });
       } else {
         const { type, angle, moving, walk, windup, strike, dead, flash, attackType, variant } = actor;
         drawEnemy(ctx, actor.x, actor.y, {
-          type, attackType, angle, moving, walk, time, dead: actor.retreat > 0 ? 1 - actor.retreat / bossRules.retreat : dead,
+          type, angle, moving, walk, time, dead: actor.retreat > 0 ? 1 - actor.retreat / bossRules.retreat : dead,
           variant, flash: flash / 0.115, bossPhase: actor.phaseIndex, exposed: actor.exposed > 0,
           charging: windup > 0 && !!enemyAttacks[attackType].heavy,
           windup: windup > 0 ? 1 - windup / actor.windupDuration : 0,
@@ -1136,7 +1197,7 @@
       const x = Math.round(number.x);
       const y = Math.round(number.y);
       ctx.globalAlpha = clamp(number.life / 0.19, 0, 1);
-      ctx.font = "bold " + (number.kind === "heavy" || number.kind === "crit" ? 14 : 11) + "px monospace";
+      ctx.font = "bold " + (number.kind === "crit" ? 16 : number.kind === "heavy" ? 14 : 11) + "px monospace";
       ctx.strokeStyle = "#24251a";
       ctx.fillStyle = number.kind === "hurt" ? "#ff9980" : number.kind === "heavy" ? "#e6f6a4"
         : number.kind === "crit" ? "#fff1a5" : "#ffd385";
@@ -1146,27 +1207,29 @@
     ctx.restore();
   }
 
-  function frame(timestamp) {
+  function frame(timestamp: number) {
+    if (disposed) return;
     const elapsed = lastTimestamp === undefined ? 0 : (timestamp - lastTimestamp) / 1000;
     lastTimestamp = timestamp;
     if (!document.hidden && !portrait.matches) {
       const actions = input.read();
-      if (actions.gamepadActive && audioUnlock.hidden && arenaAudio.enabled && !arenaAudio.ready) {
+      if (actions.gamepadActive && !controllerNeedsAudio && arenaAudio.enabled && !arenaAudio.ready) {
         controllerNeedsAudio = true;
         updateSound();
       }
       const mode = run.mode;
       if (mode === "title") {
-        const radios = [...(startPanel.querySelectorAll?.('input[name="difficulty"]') ?? [])];
+        const radios = [...(startPanel.querySelectorAll?.<HTMLInputElement>('input[name="difficulty"]') ?? [])];
         const active = document.activeElement;
         if (actions.navigate && radios.length) {
           const choices = [...radios, startButton];
-          const index = choices.indexOf(active);
+          const index = choices.findIndex(choice => choice === active);
           choices[(index + actions.navigate + choices.length) % choices.length].focus({ preventScroll: true });
         } else if (actions.confirmPressed) {
-          if (radios.includes(active)) {
-            active.checked = true;
-            selectDifficulty(active.value);
+          const radio = radios.find(radio => radio === active);
+          if (radio) {
+            selectDifficulty(radio.value);
+            commit();
             startButton.focus({ preventScroll: true });
           } else if (active === startButton) startGame();
         }
@@ -1177,7 +1240,7 @@
       } else if (mode === "play") {
         if (engaged && player.health > 0) run.elapsed += elapsed;
         engaged ||= !!(actions.x || actions.y || actions.attackPressed || actions.attackHeld
-          || actions.rushPressed || actions.bellPressed || actions.dodgeDirection);
+          || actions.rushPressed || actions.bellPressed || actions.dodgeDirection || actions.dodgePressed);
         update(Math.min(elapsed, 0.05), actions);
       } else {
         update(Math.min(elapsed, 0.05), actions);
@@ -1193,15 +1256,14 @@
           else replay();
         }
       }
-      render();
+      commit();
     }
-    requestAnimationFrame(frame);
   }
 
   function restart() {
     if (portrait.matches || run.mode === "title") return;
     reset(run.difficulty);
-    canvas.focus({ preventScroll: true });
+    focusScreen();
   }
 
   function replay() {
@@ -1209,18 +1271,22 @@
     else if (run.mode === "lost") restart();
   }
 
-  function selectDifficulty(value) {
-    if (Object.hasOwn(difficulties, value)) selectedDifficulty = value;
+  function selectDifficulty(value?: string) {
+    if (!value || !Object.hasOwn(difficulties, value)) return;
+    selectedDifficulty = hud.difficulty = value as Difficulty;
+    hudDirty = true;
+    commit();
   }
 
   function clearTransitionInput() {
     input.clear();
-    attackBuffer = rushBuffer = 0;
+    cancelInputs();
     lastTimestamp = undefined;
   }
 
   function focusScreen() {
-    const focused = { title: startButton, paused: resumeButton, clear: continueButton,
+    commit();
+    const focused: Partial<Record<GameMode, HTMLElement>> = { title: startButton, paused: resumeButton, clear: continueButton,
       won: replayButton, lost: retryButton };
     (focused[run.mode] ?? canvas).focus({ preventScroll: true });
   }
@@ -1235,7 +1301,7 @@
 
   function startGame() {
     if (portrait.matches || run.mode !== "title") return;
-    selectDifficulty(startPanel.querySelector?.('input[name="difficulty"]:checked')?.value);
+    selectDifficulty(startPanel.querySelector?.<HTMLInputElement>('input[name="difficulty"]:checked')?.value);
     reset();
     focusScreen();
   }
@@ -1249,67 +1315,57 @@
 
   function syncOrientation() {
     const paused = portrait.matches;
-    if (screen.hidden === paused) return;
-    if (paused) landscapeFocus = document.activeElement;
+    if (hud.portrait === paused) return;
+    if (paused) landscapeFocus = document.activeElement as HTMLElement | null;
     clearTransitionInput();
-    screen.hidden = paused;
-    rotatePrompt.hidden = !paused;
+    hud.portrait = paused;
+    hudDirty = true;
+    commit();
     if (paused) rotatePrompt.focus({ preventScroll: true });
-    else if (screen.contains(landscapeFocus)) landscapeFocus.focus({ preventScroll: true });
+    else if (landscapeFocus && screen.contains(landscapeFocus)) landscapeFocus.focus({ preventScroll: true });
     else focusScreen();
   }
 
-  const input = window.ArenaInput.create({
+  const input = makeInput({
     onReset: restart,
     onSound: toggleSound,
     onModeChange: updateInputHints,
     onGesture(event) {
-      if (event.code !== "KeyM" && !event.target?.closest?.("#sound")) unlockSound();
+      if ((event as KeyboardEvent).code !== "KeyM" && !(event.target as Element | null)?.closest?.("#sound")) unlockSound();
     },
-    onClear() { attackBuffer = rushBuffer = 0; }
+    onClear: cancelInputs
   });
-  document.addEventListener("visibilitychange", () => {
-    lastTimestamp = undefined;
-  });
+  listen(document, "visibilitychange", () => { clearTransitionInput(); });
 
-  get("reset").addEventListener("click", restart);
-  replayButton.addEventListener("click", replay);
-  startButton.addEventListener("click", startGame);
-  startPanel.addEventListener("change", event => selectDifficulty(event.target.value));
-  pauseButton.addEventListener("click", togglePause);
-  resumeButton.addEventListener("click", togglePause);
-  retryButton.addEventListener("click", retryFloor);
-  continueButton.addEventListener("click", advanceFloor);
-  audioUnlock.addEventListener("click", unlockSound);
-  sound.addEventListener("click", event => {
-    toggleSound();
-    if (event.detail > 0) focusScreen();
-  });
-  fullscreen.hidden = !(document.fullscreenEnabled && playfield.requestFullscreen);
   async function toggleFullscreen() {
     if (portrait.matches) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await playfield.requestFullscreen();
     } catch {
-      fullscreen.hidden = true;
+      hud.fullscreenAvailable = false;
+      hudDirty = true;
     }
     if (!portrait.matches) focusScreen();
   }
-  fullscreen.addEventListener("click", toggleFullscreen);
-  get("exit-fullscreen").addEventListener("click", toggleFullscreen);
-  document.addEventListener("fullscreenchange", () => {
-    const active = Boolean(document.fullscreenElement);
-    fullscreen.setAttribute("aria-pressed", String(active));
-    get("fullscreen-label").textContent = active ? "Exit fullscreen" : "Fullscreen";
+  listen(document, "fullscreenchange", () => {
+    hud.fullscreenActive = Boolean(document.fullscreenElement);
+    hudDirty = true;
+    commit();
   });
 
   updateInputHints();
   reset();
   showTitle();
   updateSound();
-  portrait.addEventListener("change", syncOrientation);
+  listen(portrait, "change", syncOrientation);
   syncOrientation();
-  render();
-  requestAnimationFrame(frame);
-})();
+  commit();
+
+  return { canvas, frame, render, destroy() {
+    disposed = true;
+    input.dispose();
+    disposals.forEach(dispose => dispose());
+    ui.destroy();
+  } };
+}

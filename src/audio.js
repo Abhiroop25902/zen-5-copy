@@ -1,4 +1,4 @@
-(() => {
+export const arenaAudio = (() => {
   "use strict";
 
   // Each original effect is a short mix of swept tones and band-limited noise.
@@ -193,7 +193,7 @@
     voice.start();
   }
 
-  window.ArenaAudio = {
+  return {
     play, toggle, unlock,
     get enabled() { return enabled; },
     get ready() { return context?.state === "running"; }

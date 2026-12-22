@@ -1,8 +1,7 @@
-const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const { join } = require("node:path");
-const test = require("node:test");
-const { createContext, runInContext } = require("node:vm");
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createGame } from "../src/game.ts";
+import * as originalTower from "../src/tower.ts";
 
 const mediumBestKey = "briar-stair-tower-v2-best-medium";
 const legacyBestKey = "moss-and-mace-tower-v1-best";
@@ -20,39 +19,28 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
         classList: { toggle() {} }, setAttribute() {},
         focus() { document.activeElement = this; },
         contains(node) { return node != null && node !== nodes.get("rotate-prompt"); },
-        getContext() { return new Proxy({}, { get: () => () => {} }); }
+        getContext() { return new Proxy({}, { get: (_, key) => key === "fillText"
+          ? value => picture.numbers.push(value) : key === "strokeRect"
+            ? (_, y, length, width) => { picture.rushLane = { y, length, width }; } : () => {} }); }
       });
       nodes.set(id, element);
     }
     return nodes.get(id);
   };
-
+  const get = document.getElementById;
   let selectedDifficulty = difficulty;
-  const picture = { enemies: [] };
-  document.getElementById("start-panel").querySelector = () => ({ value: selectedDifficulty });
-  let frame;
+  get("start-panel").querySelector = () => ({ value: selectedDifficulty });
+  const picture = { enemies: [], numbers: [] };
   let timestamp = 0;
   let input = {};
+  let handlers;
   const sounds = [];
-  const context = createContext({ document,
-    matchMedia: query => query === "(orientation: portrait)" ? portrait : { matches: false },
-    requestAnimationFrame(next) { frame = next; },
-    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-    window: {
-      ArenaTerrain: { draw(ctx, time, theme) { picture.enemies.length = 0; picture.theme = theme; } },
-      ArenaSprites: {
-        drawPlayer(ctx, x, y, pose) { picture.player = { x, y, ...pose }; },
-        drawEnemy(ctx, x, y, pose) { picture.enemies.push({ x, y, ...pose }); },
-        drawSwing() {}
-      },
-      ArenaAudio: { enabled: true, ready: true, play(sound) { sounds.push(sound); } },
-      ArenaInput: { create: () => ({ read: () => ({ x: 0, y: 0, ...input }), clear() { input = {}; } }) }
-    }
-  });
-  runInContext("Math.random = () => 0.5", context);
-  const load = script => runInContext(readFileSync(join(__dirname, "../src", script), "utf8"), context);
-  load("tower.js");
-  const arena = context.window.ArenaTower;
+  const arena = { ...originalTower,
+    enemyTypes: structuredClone(originalTower.enemyTypes),
+    enemyAttacks: structuredClone(originalTower.enemyAttacks),
+    floors: structuredClone(originalTower.floors),
+    playerStats: { ...originalTower.playerStats, critChance: 0 },
+  };
   // Small fixtures keep the full run state machine test independent of combat balance.
   arena.enemyTypes.dummy = { health: 1, speed: 0, attacks: ["bite"] };
   arena.enemyTypes.wall = { health: 9999, speed: 95, attacks: ["bite"] };
@@ -63,27 +51,81 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
   });
   if (hardSecondFloor) arena.playerStats.maxHealth = 12;
   rushFixture?.(arena);
-  load("game.js");
-
-  const get = document.getElementById;
+  const mount = callbacks => {
+    handlers = callbacks;
+    return {
+      render(view) {
+        const result = view.mode === "won" || view.mode === "lost";
+        get("screen").hidden = view.portrait;
+        get("rotate-prompt").hidden = !view.portrait;
+        get("start-panel").hidden = view.mode !== "title";
+        get("pause-panel").hidden = view.mode !== "paused";
+        get("clear-panel").hidden = view.mode !== "clear";
+        get("outcome").hidden = !result;
+        get("retry").hidden = view.mode === "won";
+        get("score-summary").hidden = !result;
+        get("legacy-score-summary").hidden = !view.result.legacyBest;
+        get("health-value").textContent = `${view.health} / ${view.maxHealth}`;
+        get("wave-label").textContent = `Floor ${view.floor} / ${view.totalFloors}`;
+        get("clear-title").textContent = view.clear.title;
+        get("outcome-title").textContent = view.result.title;
+        get("result-score").textContent = view.result.score;
+        get("result-difficulty").textContent = view.result.difficulty;
+        get("result-legacy-best").textContent = view.result.legacyBest;
+        get("boss-hud").hidden = !view.boss;
+        get("boss-charge").hidden = view.boss?.charge == null;
+        get("boss-health").value = view.boss?.health ?? 0;
+        get("boss-health").max = view.boss?.maxHealth ?? 1;
+        get("boss-status").textContent = view.boss?.status ?? "";
+        for (const skill of ["rush", "bell"]) {
+          const { remaining, total } = view.cooldowns[skill];
+          get(`${skill}-status`).textContent = remaining > 0 ? `${Math.ceil(remaining)}s` : "Ready";
+          get(`touch-${skill}`).style["--cooldown-progress"] = remaining / total;
+        }
+      },
+      destroy() {}
+    };
+  };
+  const deterministic = callback => {
+    const previous = Math.random;
+    Math.random = () => 0.5;
+    try { return callback(); } finally { Math.random = previous; }
+  };
+  const engine = deterministic(() => createGame({ document, mount, tower: arena,
+    matchMedia: query => query === "(orientation: portrait)" ? portrait : { matches: false },
+    storage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    terrain: { draw(ctx, time, theme) { picture.enemies.length = 0; picture.numbers.length = 0; picture.theme = theme; } },
+    sprites: {
+      drawPlayer(ctx, x, y, pose) { picture.player = { x, y, ...pose }; },
+      drawEnemy(ctx, x, y, pose) { picture.enemies.push({ x, y, ...pose }); },
+      drawSwing() {}
+    },
+    audio: { enabled: true, ready: true, play(sound) { sounds.push(sound); } },
+    makeInput: () => ({ read: () => ({ x: 0, y: 0, ...input }), clear() { input = {}; }, dispose() {} })
+  }));
   function step(actions = {}, milliseconds = 1000 / 60) {
-    input = actions;
-    frame(timestamp += milliseconds);
+    input = actions.rushPressed && actions.rushReleased === undefined ? { ...actions, rushReleased: true } : actions;
+    engine.frame(timestamp += milliseconds);
+    engine.render();
     input = {};
   }
   function tick(seconds, actions = {}) {
-    input = actions;
-    for (let i = 0; i < Math.ceil(seconds * 60); i++) frame(timestamp += 1000 / 60);
+    input = actions.rushPressed && actions.rushReleased === undefined ? { ...actions, rushReleased: true } : actions;
+    for (let i = 0; i < Math.ceil(seconds * 60); i++) engine.frame(timestamp += 1000 / 60);
+    engine.render();
     input = {};
   }
-  const click = id => get(id).dispatchEvent(new Event("click"));
+  const actionsById = { "start-game": "start", "continue-floor": "advance", retry: "retry", replay: "replay",
+    reset: "reset", pause: "pause", resume: "resume" };
+  const click = id => deterministic(() => handlers[actionsById[id]]());
   function rotate(matches) {
     portrait.matches = matches;
     portrait.dispatchEvent(new Event("change"));
   }
   if (autoStart) click("start-game");
+  engine.render();
   return { step, tick, click, get, storage, sounds, rotate, document, picture,
-    select(value) { selectedDifficulty = value; }
+    select(value) { selectedDifficulty = value; handlers.selectDifficulty(value); }
   };
 }
 
@@ -199,6 +241,7 @@ test("Shield Rush protects at a wall through recovery and the final update only"
 test("Shield Rush protection follows the animation through a hit pause", () => {
   for (const [wait, updates, health] of [[47, 18, "100 / 100"], [46, 19, "83 / 100"]]) {
     const { get, sounds, step } = game({ rushFixture(arena) {
+      arena.enemyAttacks.hex.radius = 60;
       arena.enemyTypes.caster = { health: 9999, speed: 0, attacks: ["hex"] };
       arena.enemyTypes.target = { health: 9999, speed: 0, attacks: ["bite"] };
       arena.floors[0].spawns = [{ type: "caster", x: 360, y: 158 }, { type: "target", x: 270, y: 158 }];
@@ -352,7 +395,7 @@ test("Shield Rush carries two targets in front and never hits an off-lane target
     arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
     arena.floors[0].spawns = [
       { type: "target", x: 239, y: 151 },
-      { type: "target", x: 247, y: 167 },
+      { type: "target", x: 279, y: 174 },
       { type: "target", x: 244, y: 198 }
     ];
   } });
@@ -450,4 +493,137 @@ test("healing cannot rewind a phase and the boss's living summons retreat before
   assert.equal(get("clear-panel").hidden, true);
   tick(1);
   assert.equal(get("clear-panel").hidden, false);
+});
+
+test("boss health uses run difficulty and phase resistance reduces later damage", () => {
+  function fight(difficulty) {
+    return game({ difficulty, rushFixture(arena) {
+      arena.enemyTypes.rootbinder.health = 100;
+      arena.enemyTypes.rootbinder.speed = 0;
+      arena.enemyAttacks.testWait = { ...arena.enemyAttacks.bite, setup: 0 };
+      arena.floors[0].spawns = [{ type: "rootbinder", x: 237, y: 158 }];
+      arena.floors[0].phases = [
+        { damageTaken: 1, moves: ["testWait"] },
+        { threshold: 0.8, damageTaken: 0.5, moves: ["testWait"] }
+      ];
+    } });
+  }
+  const easy = fight("easy");
+  const medium = fight("medium");
+  const hard = fight("hard");
+  assert.equal(easy.get("boss-health").max, 90);
+  assert.equal(medium.get("boss-health").max, 100);
+  assert.equal(hard.get("boss-health").max, 130);
+  medium.step({ attackHeld: true });
+  medium.tick(0.2);
+  assert.equal(medium.get("boss-health").value, 92);
+  medium.tick(0.2);
+  medium.step({ bellPressed: true });
+  medium.tick(0.8);
+  assert.equal(medium.picture.enemies[0].bossPhase, 1);
+  assert.equal(medium.get("boss-health").value, 64);
+  medium.step({ attackHeld: true });
+  medium.tick(0.2);
+  assert.equal(medium.get("boss-health").value, 60);
+});
+
+test("holding Rush aims until release and cancel never casts it", () => {
+  const combat = rushEncounter("hex", 360);
+  combat.step({ rushPressed: true, rushHeld: true, rushReleased: false });
+  combat.tick(0.2, { rushHeld: true, y: 1 });
+  assert.equal(combat.get("rush-status").textContent, "Ready");
+  assert.equal(combat.sounds.filter(sound => sound === "rush").length, 0);
+  combat.step({ rushReleased: true });
+  combat.tick(0.1);
+  assert.notEqual(combat.get("rush-status").textContent, "Ready");
+  assert.equal(combat.sounds.filter(sound => sound === "rush").length, 1);
+
+  const canceled = rushEncounter("hex", 360);
+  canceled.step({ rushPressed: true, rushHeld: true, rushReleased: false });
+  canceled.step({ rushCanceled: true });
+  canceled.tick(0.4);
+  assert.equal(canceled.get("rush-status").textContent, "Ready");
+  assert.equal(canceled.sounds.filter(sound => sound === "rush").length, 0);
+
+  canceled.step({ rushCanceled: true, rushPressed: true, rushHeld: true, rushReleased: false });
+  canceled.step({ rushReleased: true });
+  assert.notEqual(canceled.get("rush-status").textContent, "Ready", "fresh press survives an earlier cancellation");
+});
+
+test("the Rush preview and travel stop at a boss charging into the shield", () => {
+  const { get, picture, step, tick } = keeperFight("medium", 244);
+  step({ x: 0.01 });
+  tick(0.65);
+  assert.equal(get("boss-charge").hidden, false);
+  step({ rushPressed: true, rushReleased: false, rushHeld: true });
+  assert.equal(picture.rushLane.width, 44);
+  assert(picture.rushLane.length >= 32 && picture.rushLane.length <= 34);
+  const shieldContact = picture.enemies[0].x - originalTower.skills.rush.shieldOffset;
+  step({ rushReleased: true });
+  tick(0.27);
+  assert(Math.abs(picture.player.x - shieldContact) < 2);
+});
+
+test("L3 dodges along movement or the last facing when the stick is neutral", () => {
+  const moving = rushEncounter("hex", 360);
+  moving.step();
+  const y = moving.picture.player.y;
+  moving.step({ dodgePressed: true, y: -1 });
+  moving.tick(0.17);
+  assert(moving.picture.player.y < y - 24);
+
+  const neutral = rushEncounter("hex", 360);
+  neutral.step();
+  neutral.step({ x: -1 });
+  const x = neutral.picture.player.x;
+  neutral.step({ dodgePressed: true });
+  neutral.tick(0.17);
+  assert(neutral.picture.player.x < x - 30);
+});
+
+test("a boss on floor six uses the next tier's health scale", () => {
+  const combat = game({ difficulty: "hard", rushFixture(arena) {
+    arena.enemyTypes.rootbinder.health = 100;
+    arena.enemyTypes.rootbinder.speed = 0;
+    arena.floors[5].phases = [{ moves: ["hex"] }];
+    arena.floors[5].spawns = [{ type: "rootbinder", x: 320, y: 158 }];
+  } });
+  for (let floor = 0; floor < 5; floor++) {
+    combat.tick(0.65, { attackHeld: true });
+    assert.equal(combat.get("clear-panel").hidden, false);
+    combat.click("continue-floor");
+  }
+  assert.equal(combat.get("wave-label").textContent, "Floor 6 / 15");
+  assert.equal(combat.get("boss-health").max, 143);
+});
+
+test("pausing or rotating cancels a held Rush without casting on resume", () => {
+  for (const action of ["pause", "rotate"]) {
+    const combat = rushEncounter("hex", 360);
+    combat.step({ rushPressed: true, rushHeld: true, rushReleased: false });
+    if (action === "pause") {
+      combat.click("pause");
+      combat.click("resume");
+    } else {
+      combat.rotate(true);
+      combat.rotate(false);
+    }
+    combat.step({ rushReleased: true });
+    combat.tick(0.4);
+    assert.equal(combat.get("rush-status").textContent, "Ready", action);
+    assert.equal(combat.sounds.filter(sound => sound === "rush").length, 0, action);
+  }
+});
+
+
+test("first and second combo hits connect near the edge of the first hit", () => {
+  const combat = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.floors[0].spawns = [{ type: "target", x: 249, y: 158 }];
+  } });
+  combat.step({ attackHeld: true });
+  combat.tick(0.2, { attackHeld: true });
+  assert(combat.picture.numbers.includes("8"), "first hit should connect");
+  combat.tick(0.3, { attackHeld: true });
+  assert(combat.picture.numbers.includes("9"), "second hit should connect");
 });

@@ -1,4 +1,4 @@
-(() => {
+const sprites = (() => {
   "use strict";
 
   const INK = "#151c22";
@@ -647,5 +647,7 @@
     ctx.restore();
   }
 
-  window.ArenaSprites = {drawPlayer, drawEnemy, drawSwing};
+  return {drawPlayer, drawEnemy, drawSwing};
 })();
+
+export const { drawPlayer, drawEnemy, drawSwing } = sprites;
