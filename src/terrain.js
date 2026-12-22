@@ -554,10 +554,42 @@ const { draw } = (() => {
     }
   }
 
+  function glassConservatory(ctx) {
+    const backdrop = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    backdrop.addColorStop(0, "#262938");
+    backdrop.addColorStop(0.48, "#30363d");
+    backdrop.addColorStop(1, "#252333");
+    rect(ctx, backdrop, 0, 0, WIDTH, HEIGHT);
+
+    for (const [x, sill] of [[68, 71], [154, 56], [240, 47], [326, 56], [412, 71]]) {
+      polygon(ctx, "#1a212b", [[x - 31, sill], [x - 31, sill - 31], [x, sill - 57],
+        [x + 31, sill - 31], [x + 31, sill]]);
+      polygon(ctx, "#4e7774", [[x - 26, sill - 5], [x - 26, sill - 29], [x, sill - 51],
+        [x + 26, sill - 29], [x + 26, sill - 5]]);
+      polygon(ctx, "#72988c", [[x - 26, sill - 5], [x, sill - 51], [x, sill - 5]]);
+      line(ctx, "#293948", [[x - 26, sill - 29], [x + 26, sill - 29]], 2.5);
+      line(ctx, "#293948", [[x, sill - 52], [x, sill - 5]], 2.5);
+      line(ctx, "#adb9a1", [[x - 22, sill - 28], [x - 4, sill - 43]], 1.2);
+      rect(ctx, "#444756", x - 33, sill - 5, 66, 5);
+    }
+
+    for (const [x, y, size] of [[23, 89, 1.3], [36, 155, 1.45], [66, 229, 1.55],
+      [131, 255, 1.15], [352, 255, 1.25], [413, 228, 1.45], [441, 154, 1.4], [460, 93, 1.25]]) {
+      rect(ctx, "#3d414d", x - 9, y + 3, 18, 7);
+      fern(ctx, x, y, size);
+    }
+
+    stoneFloor(ctx, { rim: "#292737", mortar: "#383746", edge: "#696579", width: 53, height: 19,
+      tiles: ["#454254", "#494657", "#4b4759", "#454556", "#4b4757"] });
+    line(ctx, "#777384", [[214, 147], [240, 133], [266, 147], [240, 161], [214, 147]]);
+    line(ctx, "#767b86", [[229, 147], [240, 141], [251, 147], [240, 153], [229, 147]]);
+  }
+
   const themes = {
     "moss-court": { build: mossCourt, animate: mossLights },
     "flooded-cloister": { build: floodedCloister },
-    "lantern-foundry": { build: lanternFoundry, animate: foundryEmbers }
+    "lantern-foundry": { build: lanternFoundry, animate: foundryEmbers },
+    "glass-conservatory": { build: glassConservatory }
   };
 
   function buildFloor(build) {

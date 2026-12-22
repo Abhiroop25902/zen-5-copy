@@ -3,7 +3,8 @@ import test from "node:test";
 import { createGame } from "../src/game.ts";
 import * as originalTower from "../src/tower.ts";
 
-const mediumBestKey = "briar-stair-tower-v2-best-medium";
+const mediumBestKey = "briar-stair-tower-v3-best-medium";
+const fifteenFloorBestKey = "briar-stair-tower-v2-best-medium";
 const legacyBestKey = "moss-and-mace-tower-v1-best";
 
 function game({ hardSecondFloor = false, storage = new Map(), rushFixture, startsInPortrait = false,
@@ -11,6 +12,7 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
   const nodes = new Map();
   const document = new EventTarget();
   const portrait = Object.assign(new EventTarget(), { matches: startsInPortrait });
+  let rotation = 0;
   document.getElementById = id => {
     if (!nodes.has(id)) {
       const element = new EventTarget();
@@ -19,9 +21,15 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
         classList: { toggle() {} }, setAttribute() {},
         focus() { document.activeElement = this; },
         contains(node) { return node != null && node !== nodes.get("rotate-prompt"); },
-        getContext() { return new Proxy({}, { get: (_, key) => key === "fillText"
-          ? value => picture.numbers.push(value) : key === "strokeRect"
-            ? (_, y, length, width) => { picture.rushLane = { y, length, width }; } : () => {} }); }
+        getContext() {
+          const draws = {
+            fillText(value) { picture.numbers.push(value); },
+            rotate(angle) { rotation = angle; },
+            strokeRect(_, y, length, width) { picture.rushLane = { y, length, width, angle: rotation }; },
+            ellipse(x, y, rx, ry) { picture.rings.push({ x, y, rx, ry }); }
+          };
+          return new Proxy(draws, { get: (context, key) => context[key] ?? (() => {}) });
+        }
       });
       nodes.set(id, element);
     }
@@ -30,7 +38,7 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
   const get = document.getElementById;
   let selectedDifficulty = difficulty;
   get("start-panel").querySelector = () => ({ value: selectedDifficulty });
-  const picture = { enemies: [], numbers: [] };
+  const picture = { enemies: [], numbers: [], rings: [] };
   let timestamp = 0;
   let input = {};
   let handlers;
@@ -64,13 +72,16 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
         get("outcome").hidden = !result;
         get("retry").hidden = view.mode === "won";
         get("score-summary").hidden = !result;
-        get("legacy-score-summary").hidden = !view.result.legacyBest;
+        get("legacy-score-summary").hidden = !view.result.fifteenFloorBest && !view.result.legacyBest;
+        get("selected-difficulty").value = view.difficulty;
         get("health-value").textContent = `${view.health} / ${view.maxHealth}`;
         get("wave-label").textContent = `Floor ${view.floor} / ${view.totalFloors}`;
         get("clear-title").textContent = view.clear.title;
         get("outcome-title").textContent = view.result.title;
         get("result-score").textContent = view.result.score;
         get("result-difficulty").textContent = view.result.difficulty;
+        get("result-best").textContent = view.result.best;
+        get("result-fifteen-floor-best").textContent = view.result.fifteenFloorBest;
         get("result-legacy-best").textContent = view.result.legacyBest;
         get("boss-hud").hidden = !view.boss;
         get("boss-charge").hidden = view.boss?.charge == null;
@@ -94,14 +105,17 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
   const engine = deterministic(() => createGame({ document, mount, tower: arena,
     matchMedia: query => query === "(orientation: portrait)" ? portrait : { matches: false },
     storage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-    terrain: { draw(ctx, time, theme) { picture.enemies.length = 0; picture.numbers.length = 0; picture.theme = theme; } },
+    terrain: { draw(ctx, time, theme) {
+      picture.enemies.length = picture.numbers.length = picture.rings.length = 0;
+      picture.theme = theme;
+    } },
     sprites: {
       drawPlayer(ctx, x, y, pose) { picture.player = { x, y, ...pose }; },
       drawEnemy(ctx, x, y, pose) { picture.enemies.push({ x, y, ...pose }); },
       drawSwing() {}
     },
     audio: { enabled: true, ready: true, play(sound) { sounds.push(sound); } },
-    makeInput: () => ({ read: () => ({ x: 0, y: 0, ...input }), clear() { input = {}; }, dispose() {} })
+    makeInput: () => ({ read: () => ({ x: 0, y: 0, rushAim: null, ...input }), clear() { input = {}; }, dispose() {} })
   }));
   function step(actions = {}, milliseconds = 1000 / 60) {
     input = actions.rushPressed && actions.rushReleased === undefined ? { ...actions, rushReleased: true } : actions;
@@ -130,58 +144,78 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
 }
 
 test("the tower waits for Continue, reveals score only on victory and keeps the best on replay", () => {
-  const storage = new Map([[legacyBestKey, "11000"]]);
-  const { tick, click, get, picture } = game({ storage });
-  for (let floor = 1; floor <= 15; floor++) {
-    assert.equal(get("wave-label").textContent, `Floor ${floor} / 15`);
+  const storage = new Map([[legacyBestKey, "11000"], [fifteenFloorBestKey, "16050"]]);
+  const { tick, step, click, get, picture } = game({ storage });
+  const themes = ["moss-court", "flooded-cloister", "lantern-foundry", "glass-conservatory"];
+  for (let floor = 1; floor <= 20; floor++) {
+    assert.equal(get("wave-label").textContent, `Floor ${floor} / 20`);
     assert.equal(get("outcome").hidden, true);
+    if (floor === 15) step({ rushPressed: true });
+    if (floor === 16) assert.equal(get("rush-status").textContent, "Ready");
     tick(0.65, { attackHeld: true });
-    assert.equal(picture.theme, ["moss-court", "flooded-cloister", "lantern-foundry"][Math.floor((floor - 1) / 5)]);
-    if (floor === 15) break;
+    assert.equal(picture.theme, themes[Math.floor((floor - 1) / 5)]);
+    if (floor === 20) break;
+    if (floor === 15) assert.notEqual(get("rush-status").textContent, "Ready");
     assert.equal(get("clear-panel").hidden, false);
     assert.equal(get("clear-title").textContent, `Floor ${floor} cleared`);
     assert.equal(get("result-score").textContent, "");
     tick(2);
-    assert.equal(get("wave-label").textContent, `Floor ${floor} / 15`);
+    assert.equal(get("wave-label").textContent, `Floor ${floor} / 20`);
     click("continue-floor");
     click("continue-floor");
   }
   assert.equal(get("outcome-title").textContent, "Tower cleared");
-  assert.equal(Number(get("result-score").textContent.replaceAll(",", "")), 16050);
-  assert.equal(storage.get(mediumBestKey), "16050");
+  assert.equal(Number(get("result-score").textContent.replaceAll(",", "")), 21000);
+  assert.equal(get("result-best").textContent, "21,000");
+  assert.equal(storage.get(mediumBestKey), "21000");
   assert.equal(get("legacy-score-summary").hidden, false);
   assert.equal(get("result-legacy-best").textContent, "11,000");
+  assert.equal(get("result-fifteen-floor-best").textContent, "16,050");
   click("replay");
   assert.equal(get("start-panel").hidden, false);
   click("start-game");
-  assert.equal(get("wave-label").textContent, "Floor 1 / 15");
+  assert.equal(get("wave-label").textContent, "Floor 1 / 20");
   assert.equal(get("outcome").hidden, true);
   assert.equal(storage.get(legacyBestKey), "11000");
-  assert.equal(storage.get(mediumBestKey), "16050");
+  assert.equal(storage.get(fifteenFloorBestKey), "16050");
+  assert.equal(storage.get(mediumBestKey), "21000");
 });
 
-test("defeat banks cleared floors, retry restores floor-entry health, and reset starts a scored run", () => {
-  const { tick, click, get, storage } = game({ hardSecondFloor: true });
+test("retry keeps difficulty and Reset waits for Start with the selected difficulty", () => {
+  const storage = new Map([[fifteenFloorBestKey, "15000"], ["briar-stair-tower-v2-best-hard", "17000"]]);
+  const { tick, click, get, select, picture } = game({ hardSecondFloor: true, storage });
   tick(0.65, { attackHeld: true });
   click("continue-floor");
   tick(9, { attackHeld: true });
   assert.equal(get("outcome-title").textContent, "The Paladin fell");
-  assert.equal(storage.get(mediumBestKey), "1070");
+  assert.equal(storage.get(mediumBestKey), "1050");
   click("retry");
-  assert.equal(get("wave-label").textContent, "Floor 2 / 15");
+  assert.equal(get("wave-label").textContent, "Floor 2 / 20");
   assert.equal(get("health-value").textContent, "12 / 12");
   tick(9, { attackHeld: true });
   assert.equal(get("score-summary").hidden, false);
-  assert.equal(storage.get(mediumBestKey), "1070");
+  assert.equal(get("result-difficulty").textContent, "Medium");
+  assert.equal(get("result-fifteen-floor-best").textContent, "15,000");
+  assert.equal(storage.get(mediumBestKey), "1050");
   click("replay");
-  assert.equal(get("start-panel").hidden, true);
-  assert.equal(get("wave-label").textContent, "Floor 1 / 15");
+  assert.equal(get("start-panel").hidden, false);
+  assert.equal(get("selected-difficulty").value, "medium");
+  select("hard");
+  const position = picture.player.x;
+  tick(0.65, { x: 1, attackHeld: true });
+  assert.equal(picture.player.x, position);
+  assert.equal(get("start-panel").hidden, false);
+  click("start-game");
+  assert.equal(get("wave-label").textContent, "Floor 1 / 20");
   assert.equal(get("health-value").textContent, "12 / 12");
-  storage.set(mediumBestKey, "2000");
   tick(0.65, { attackHeld: true });
   click("continue-floor");
   tick(9, { attackHeld: true });
-  assert.equal(storage.get(mediumBestKey), "2000");
+  assert.equal(get("result-difficulty").textContent, "Hard");
+  assert.equal(get("result-fifteen-floor-best").textContent, "17,000");
+  assert.equal(storage.get("briar-stair-tower-v3-best-hard"), "1313");
+  assert.equal(storage.get(mediumBestKey), "1050");
+  assert.equal(storage.get(fifteenFloorBestKey), "15000");
 });
 
 function rushEncounter(attack, x = 260, y = 158) {
@@ -272,6 +306,10 @@ test("reset during Shield Rush and retry after defeat restore normal damage rule
 
   for (const action of ["reset", "retry"]) {
     click(action);
+    if (action === "reset") {
+      assert.equal(get("start-panel").hidden, false);
+      click("start-game");
+    }
     assert.equal(get("rush-status").textContent, "Ready");
     assert.equal(get("health-value").textContent, "17 / 17");
     step({ x: 1 });
@@ -313,12 +351,12 @@ test("portrait pauses cooldowns and floor score time and restores the clear scre
   click("continue-floor");
   tick(0.1, { confirmPressed: true });
   rotate(false);
-  assert.equal(get("wave-label").textContent, "Floor 1 / 15");
+  assert.equal(get("wave-label").textContent, "Floor 1 / 20");
   assert.equal(document.activeElement, get("continue-floor"));
   click("continue-floor");
   tick(9, { attackHeld: true });
   assert.equal(get("outcome-title").textContent, "The Paladin fell");
-  assert.equal(storage.get(mediumBestKey), "1070");
+  assert.equal(storage.get(mediumBestKey), "1050");
 });
 
 test("Continue readies both skills and scored retry banks each floor only once", () => {
@@ -336,8 +374,8 @@ test("Continue readies both skills and scored retry banks each floor only once",
   combat.tick(3, { x: 0.01 });
   assert.equal(combat.get("outcome-title").textContent, "The Paladin fell");
   assert.equal(combat.get("result-difficulty").textContent, "Hard");
-  const key = "briar-stair-tower-v2-best-hard";
-  assert.equal(combat.storage.get(key), "1338");
+  const key = "briar-stair-tower-v3-best-hard";
+  assert.equal(combat.storage.get(key), "1313");
   assert.equal(combat.storage.has(mediumBestKey), false);
 
   combat.click("retry");
@@ -350,8 +388,8 @@ test("Continue readies both skills and scored retry banks each floor only once",
   combat.click("continue-floor");
   assert.equal(combat.get("bell-status").textContent, "Ready");
   combat.tick(3, { x: 0.01 });
-  assert.equal(combat.get("result-score").textContent, "2,676");
-  assert.equal(combat.storage.get(key), "2676");
+  assert.equal(combat.get("result-score").textContent, "2,626");
+  assert.equal(combat.storage.get(key), "2626");
 });
 
 test("Start and manual Pause separate menu selection from the live fight", () => {
@@ -409,6 +447,96 @@ test("Shield Rush carries two targets in front and never hits an off-lane target
   assert.equal(picture.player.attack, null);
 });
 
+test("Rush carries foes into Bellbreaker and each cast starts its own cooldown", () => {
+  const { get, picture, step, tick } = game({ rushFixture(arena) {
+    arena.enemyAttacks.bite.setup = 0;
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.floors[0].spawns = [{ type: "target", x: 242, y: 151 }, { type: "target", x: 265, y: 170 }];
+  } });
+  step({ rushPressed: true });
+  tick(0.40);
+  assert.equal(get("bell-status").textContent, "Ready");
+  step({ bellPressed: true });
+  tick(0.35);
+  assert.equal(picture.numbers.filter(value => value === String(originalTower.skills.bell.damage)).length, 2);
+
+  for (let frame = 0; frame < 600 && get("rush-status").textContent !== "Ready"; frame++) step();
+  assert.equal(get("rush-status").textContent, "Ready");
+  assert.notEqual(get("bell-status").textContent, "Ready");
+  tick(0.5);
+  assert.equal(get("bell-status").textContent, "Ready");
+  step({ rushPressed: true });
+  assert.notEqual(get("rush-status").textContent, "Ready");
+});
+
+test("Shield Rush only hits targets in front within its preview width and reach", () => {
+  const { reach, halfWidth } = originalTower.skills.rush;
+  for (const [along, across, hit] of [
+    [35, halfWidth - 0.1, true],
+    [35, halfWidth + 0.1, false],
+    [reach - 0.1, 0, true],
+    [reach + 0.1, 0, false],
+    [-20, 0, false]
+  ]) {
+    const { picture, step, tick } = game({ rushFixture(arena) {
+      arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+      arena.floors[0].spawns = [{ type: "target", x: 211 + along, y: 158 + 0.78 * across }];
+    } });
+    step({ rushPressed: true, rushHeld: true, rushReleased: false });
+    assert.equal(picture.rushLane.length, reach);
+    assert.equal(picture.rushLane.width, 2 * halfWidth);
+    step({ rushReleased: true });
+    tick(0.21);
+    assert.equal(picture.player.attack.hit.size, Number(hit), `target at ${along}, ${across}`);
+  }
+});
+
+test("touch Rush previews and casts along the aiming thumb while the player walks east", () => {
+  const { picture, step, tick } = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.floors[0].spawns = [
+      { type: "target", x: 247, y: 119 },
+      { type: "target", x: 266, y: 158 }
+    ];
+  } });
+  const rushAim = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
+  step({ x: 1, rushPressed: true, rushHeld: true, rushReleased: false });
+  tick(0.15, { x: 1, rushHeld: true, rushAim });
+  const { x, y } = picture.player;
+  const angle = picture.rushLane.angle;
+  assert(x > 220 && y === 158, "left thumb can still walk east");
+  assert(Math.abs(angle - Math.atan2(-1 / 0.78, 1)) < 1e-9);
+  step({ x: 1, rushReleased: true, rushAim });
+  tick(0.21);
+  assert.equal(picture.player.attack.angle, angle);
+  assert(Math.abs(picture.player.x - x + picture.player.y - y) < 0.01, "Rush moves along the screen diagonal");
+  assert(picture.enemies[0].x > 247);
+  assert.equal(picture.enemies[1].x, 266, "movement direction does not hit the eastward decoy");
+  assert.equal(picture.player.attack.hit.size, 1);
+});
+
+test("Bellbreaker damage follows the projected circle shown before and after contact", () => {
+  const { reach, damage } = originalTower.skills.bell;
+  const groundY = 0.78;
+  const { picture, step, tick } = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.floors[0].spawns = [
+      { type: "target", x: 211 + reach - 0.1, y: 158 },
+      { type: "target", x: 211 - reach - 0.1, y: 158 },
+      { type: "target", x: 211, y: 158 + (reach - 0.1) * groundY },
+      { type: "target", x: 211, y: 158 - (reach + 0.1) * groundY }
+    ];
+  } });
+  const ring = { x: 211, y: 158, rx: reach, ry: reach * groundY };
+  step({ bellPressed: true });
+  tick(0.17);
+  assert.deepEqual(picture.rings, [ring]);
+  assert.deepEqual(picture.numbers, []);
+  tick(0.20);
+  assert.deepEqual(picture.rings, [ring]);
+  assert.deepEqual(picture.numbers, [String(damage), String(damage)]);
+});
+
 function keeperFight(difficulty, x = 265) {
   return game({ difficulty, rushFixture(arena) {
     arena.floors[0].phases = [{ moves: ["keeperCharge"] }];
@@ -458,7 +586,7 @@ test("Dodge protects the last moving update and damage resumes on the next updat
     for (let frame = 0; frame < 60 && !sounds.includes("lungeTell"); frame++) step();
     assert(sounds.includes("lungeTell"));
     for (let frame = 0; frame < 62 - updates; frame++) step();
-    step({ dodgeDirection: { x: 1, y: 0 } });
+    step({ dodgePressed: true });
     for (let frame = 1; frame < updates; frame++) step();
     assert(sounds.includes("hex"));
     assert.equal(get("health-value").textContent, expectedHealth);
@@ -533,8 +661,10 @@ test("holding Rush aims until release and cancel never casts it", () => {
   combat.tick(0.2, { rushHeld: true, y: 1 });
   assert.equal(combat.get("rush-status").textContent, "Ready");
   assert.equal(combat.sounds.filter(sound => sound === "rush").length, 0);
+  assert.equal(combat.picture.rushLane.angle, Math.PI / 2);
   combat.step({ rushReleased: true });
   combat.tick(0.1);
+  assert.equal(combat.picture.player.attack.angle, Math.PI / 2);
   assert.notEqual(combat.get("rush-status").textContent, "Ready");
   assert.equal(combat.sounds.filter(sound => sound === "rush").length, 1);
 
@@ -593,14 +723,15 @@ test("a boss on floor six uses the next tier's health scale", () => {
     assert.equal(combat.get("clear-panel").hidden, false);
     combat.click("continue-floor");
   }
-  assert.equal(combat.get("wave-label").textContent, "Floor 6 / 15");
+  assert.equal(combat.get("wave-label").textContent, "Floor 6 / 20");
   assert.equal(combat.get("boss-health").max, 143);
 });
 
 test("pausing or rotating cancels a held Rush without casting on resume", () => {
   for (const action of ["pause", "rotate"]) {
     const combat = rushEncounter("hex", 360);
-    combat.step({ rushPressed: true, rushHeld: true, rushReleased: false });
+    const rushAim = { x: 0, y: -1 };
+    combat.step({ rushPressed: true, rushHeld: true, rushReleased: false, rushAim });
     if (action === "pause") {
       combat.click("pause");
       combat.click("resume");
@@ -608,7 +739,7 @@ test("pausing or rotating cancels a held Rush without casting on resume", () => 
       combat.rotate(true);
       combat.rotate(false);
     }
-    combat.step({ rushReleased: true });
+    combat.step({ rushReleased: true, rushAim });
     combat.tick(0.4);
     assert.equal(combat.get("rush-status").textContent, "Ready", action);
     assert.equal(combat.sounds.filter(sound => sound === "rush").length, 0, action);
@@ -626,4 +757,38 @@ test("first and second combo hits connect near the edge of the first hit", () =>
   assert(combat.picture.numbers.includes("8"), "first hit should connect");
   combat.tick(0.3, { attackHeld: true });
   assert(combat.picture.numbers.includes("9"), "second hit should connect");
+});
+
+test("holding forward and Attack keeps the combo on a foe or boss against the arena wall", () => {
+  for (const boss of [false, true]) {
+    const combat = game({ rushFixture(arena) {
+      arena.enemyAttacks.wait = { ...arena.enemyAttacks.bite, setup: 0 };
+      arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["wait"] };
+      arena.floors[0].spawns = [{ type: "target", x: 428, y: 158 }];
+      if (boss) arena.floors[0].phases = [{ moves: ["wait"] }];
+    } });
+    combat.tick(2, { x: 1 });
+    combat.tick(0.65, { x: 1, attackHeld: true });
+    assert.deepEqual(combat.picture.numbers, ["8", "9"], boss ? "boss" : "normal foe");
+    combat.tick(0.28, { x: -1, attackHeld: true });
+    assert(combat.picture.player.attack.angle === Math.PI, "the Paladin can turn away during a combo");
+    assert(!combat.picture.numbers.includes("10"), "turning away does not track the previous target");
+  }
+});
+
+test("the first sweep hits nearby foes and its forward diagonal edge", () => {
+  for (const [x, y, hit] of [
+    [224, 158, true],
+    [229, 136, true],
+    [224, 134, false],
+    [190, 158, false]
+  ]) {
+    const { picture, step, tick } = game({ rushFixture(arena) {
+      arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+      arena.floors[0].spawns = [{ type: "target", x, y }];
+    } });
+    step({ attackHeld: true });
+    tick(0.2);
+    assert.equal(picture.numbers.includes("8"), hit, `target at ${x}, ${y}`);
+  }
 });

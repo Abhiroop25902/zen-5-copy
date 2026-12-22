@@ -57,7 +57,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     hints: { move: "", attack: "", rush: "", bell: "", keyboard: true }, notice: "", soundEnabled: arenaAudio.enabled,
     audioUnlock: false, fullscreenAvailable: Boolean(document.fullscreenEnabled && playfield.requestFullscreen),
     fullscreenActive: false, clear: { title: "", copy: "" },
-    result: { title: "", copy: "", difficulty: "", score: "", best: "", legacyBest: "", retry: "", replay: "" }
+    result: { title: "", copy: "", difficulty: "", score: "", best: "", fifteenFloorBest: "", legacyBest: "", retry: "", replay: "" }
   };
   let hudDirty = true;
   const commit = () => {
@@ -70,7 +70,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   const primaryTouch = matchMedia("(pointer: coarse)");
   const inputHints = {
     keyboard: { move: "Move with WASD or the arrow keys.", attack: "J / Space", rush: "Q", bell: "E" },
-    touch: { move: "Touch and drag on the left side to move. Double-flick the joystick to Dodge.", attack: "", rush: "", bell: "" },
+    touch: { move: "Drag on the left side to move. Double-tap there to Dodge in the direction you face.", attack: "", rush: "", bell: "" },
     gamepad: { move: "Move with the left stick or directional pad. Press the left stick to Dodge.", attack: "South", rush: "West", bell: "North" }
   };
   const groundY = 0.78;
@@ -79,11 +79,11 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   const landStep = 4;
   const clearHeal = 18;
   const legacyScoreKey = "moss-and-mace-tower-v1-best";
-  const bestScoreKey = difficulty => `briar-stair-tower-v2-best-${difficulty}`;
+  const bestScoreKey = (difficulty: Difficulty) => `briar-stair-tower-v3-best-${difficulty}`;
   const attacks = [
-    { duration: 0.29, contact: 0.36, wind: 0.20, range: 33, halfAngle: 1.00, damage: 8,
+    { duration: 0.29, contact: 0.36, wind: 0.20, range: 33, halfAngle: 1.20, damage: 8,
       push: 39, advance: 5, pause: 0.028, sound: "sweep", impact: "impact" },
-    { duration: 0.33, contact: 0.36, wind: 0.22, range: 37, halfAngle: 1.08, damage: 9,
+    { duration: 0.33, contact: 0.36, wind: 0.22, range: 37, halfAngle: 1.20, damage: 9,
       push: 40, advance: 6, pause: 0.028, sound: "reverse", impact: "impact" },
     { duration: 0.33, contact: 0.36, wind: 0.22, range: 38, halfAngle: 1.04, damage: 10,
       push: 42, advance: 7, pause: 0.028, sound: "drive", impact: "impact" },
@@ -111,7 +111,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   let landscapeFocus: HTMLElement | null = null;
   let controllerNeedsAudio = false;
   let selectedDifficulty: Difficulty = "medium";
-  let rushAiming = false;
+  let rushAimAngle: number | undefined;
   let queuedRushAngle: number | undefined;
   const bestScores = {};
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -183,8 +183,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     updateCooldowns();
   }
 
-  function reset(difficulty: Difficulty = selectedDifficulty) {
-    run = { floor: 0, score: 0, difficulty, elapsed: 0, mode: "title" };
+  function reset() {
+    run = { floor: 0, score: 0, difficulty: selectedDifficulty, elapsed: 0, mode: "title" };
     enterFloor({ health: playerStats.maxHealth, seed: Math.random() * 0x100000000 >>> 0 });
   }
 
@@ -254,12 +254,15 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     stopCombat();
     const key = bestScoreKey(run.difficulty);
     let bestScore = bestScores[run.difficulty] ?? 0;
-    let legacyScore = 0;
+    let fifteenFloorBest = "";
+    let legacyBest = "";
     try {
       const stored = Number(storage.getItem(key));
       if (Number.isSafeInteger(stored)) bestScore = Math.max(bestScore, stored);
+      const previous = Number(storage.getItem(`briar-stair-tower-v2-best-${run.difficulty}`));
+      if (Number.isSafeInteger(previous) && previous > 0) fifteenFloorBest = previous.toLocaleString();
       const legacy = Number(storage.getItem(legacyScoreKey));
-      if (Number.isSafeInteger(legacy)) legacyScore = legacy;
+      if (Number.isSafeInteger(legacy) && legacy > 0) legacyBest = legacy.toLocaleString();
     } catch {
       // The current session still keeps its best score.
     }
@@ -277,7 +280,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       title: won ? "Tower cleared" : "The Paladin fell",
       copy: `${won ? `${floors.length} floors cleared` : `Defeated on Floor ${run.floor + 1}`}${newBest ? " · New personal best" : ""}`,
       difficulty: difficulties[run.difficulty].label, score: run.score.toLocaleString(),
-      best: bestScore.toLocaleString(), legacyBest: legacyScore > 0 ? legacyScore.toLocaleString() : "",
+      best: bestScore.toLocaleString(), fifteenFloorBest, legacyBest,
       retry: `Retry Floor ${run.floor + 1}`, replay: won ? "Play Again" : "Reset to Floor 1"
     };
     updateHud();
@@ -598,13 +601,12 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     if (!player.attack && !player.dodge) {
       if (rushBuffer > 0 && player.cooldowns.rush === 0) startSkill("rush", queuedRushAngle);
       else if (actions.bellPressed && player.cooldowns.bell === 0) startSkill("bell");
-      else if (actions.dodgeDirection || actions.dodgePressed) {
+      else if (actions.dodgePressed) {
         clearRush();
-        const direction = actions.dodgeDirection ? Math.atan2(actions.dodgeDirection.y, actions.dodgeDirection.x) : player.angle;
-        player.angle = player.walkAngle = direction;
-        player.dodge = { angle: direction, elapsed: 0, moved: false };
+        player.walkAngle = player.angle;
+        player.dodge = { angle: player.angle, elapsed: 0, moved: false };
       }
-      else if (!rushAiming && (attackBuffer > 0 || actions.attackHeld)) startAttack();
+      else if (rushAimAngle === undefined && (attackBuffer > 0 || actions.attackHeld)) startAttack();
     }
 
     const x = player.x;
@@ -675,7 +677,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     player.hurt = { angle, phase: 0 };
     player.attack = null;
     player.dodge = null;
-    player.comboWindow = rushBuffer = 0;
+    player.comboWindow = 0;
+    clearRush();
     damageNumber(player, damage, "hurt");
     spawnSparks(player.x, player.y - 15, angle, 9, "hurt");
     shake = 0.11;
@@ -919,13 +922,14 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         const radius = i === 0 ? 14 : 17;
         if (distance >= radius) continue;
         const push = radius - distance;
-        const x = distance ? dx / distance * push : push;
-        const y = distance ? dy / distance * push * groundY : 0;
-        const share = i === 0 ? 0.12 : 0.5;
-        a.x -= x * share;
-        a.y -= y * share;
-        b.x += x * (1 - share);
-        b.y += y * (1 - share);
+        const x = distance ? dx / distance : 1;
+        const y = distance ? dy / distance * groundY : 0;
+        // Give the Paladin any separation the arena wall prevents the foe from taking.
+        const forward = i === 0 ? wallTravel(b, x, y, push * 0.88) : push / 2;
+        a.x -= x * (push - forward);
+        a.y -= y * (push - forward);
+        b.x += x * forward;
+        b.y += y * forward;
         constrain(a);
         constrain(b);
       }
@@ -933,7 +937,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function clearRush() {
-    rushAiming = false;
+    rushAimAngle = undefined;
     rushBuffer = 0;
     queuedRushAngle = undefined;
   }
@@ -946,15 +950,20 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   function update(dt: number, actions: InputActions) {
     time += dt;
     if (run.mode === "play" && actions.attackPressed) attackBuffer = 0.22;
-    if (actions.rushCanceled || player.hurt) clearRush();
+    if (actions.rushCanceled) clearRush();
     if (run.mode === "play" && !player.hurt && !player.dodge && !player.attack?.skill) {
       // A cancellation and the next press can both arrive between frames. Cancel the old aim first.
-      if (actions.rushPressed && player.cooldowns.rush === 0) rushAiming = true;
-      if (actions.rushReleased && rushAiming) {
-        queuedRushAngle = !player.attack && hitPause <= 0 && (actions.x || actions.y)
+      if (actions.rushPressed && player.cooldowns.rush === 0) rushAimAngle = player.angle;
+      if (rushAimAngle !== undefined) {
+        const touchAim = actions.rushAim;
+        if (touchAim) rushAimAngle = Math.atan2(touchAim.y / groundY, touchAim.x);
+        else rushAimAngle = !player.attack && hitPause <= 0 && (actions.x || actions.y)
           ? Math.atan2(actions.y, actions.x) : player.angle;
-        rushAiming = false;
-        rushBuffer = skills.rush.buffer;
+        if (actions.rushReleased) {
+          queuedRushAngle = rushAimAngle;
+          rushAimAngle = undefined;
+          rushBuffer = skills.rush.buffer;
+        }
       }
     }
     if (hitPause > 0) {
@@ -1074,9 +1083,9 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     ctx.restore();
   }
 
-  function drawRushPreview() {
+  function drawRushPreview(angle: number) {
     const { halfWidth, shieldOffset, advance } = skillAttacks.rush;
-    const length = traceRush(player.angle, advance).travel + shieldOffset;
+    const length = traceRush(angle, advance).travel + shieldOffset;
     ctx.save();
     ctx.beginPath();
     for (let side = 0; side < 48; side++) {
@@ -1088,7 +1097,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     ctx.clip();
     ctx.translate(player.x, player.y);
     ctx.scale(1, groundY);
-    ctx.rotate(player.angle);
+    ctx.rotate(angle);
     ctx.fillStyle = "#d9e5a642";
     ctx.strokeStyle = "#edf3bd";
     ctx.lineWidth = 1.2;
@@ -1098,7 +1107,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function drawSkillEffects() {
-    if (rushAiming && !player.attack && !player.dodge) drawRushPreview();
+    if (rushAimAngle !== undefined && !player.attack && !player.dodge) drawRushPreview(rushAimAngle);
     const attack = player.attack;
     if (attack?.skill === "bell" && attack.phase < attack.contact) {
       drawRing(player.x, player.y, skills.bell.reach, "#e5e8a6", 0.25 + attack.phase * 0.7, true);
@@ -1240,7 +1249,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       } else if (mode === "play") {
         if (engaged && player.health > 0) run.elapsed += elapsed;
         engaged ||= !!(actions.x || actions.y || actions.attackPressed || actions.attackHeld
-          || actions.rushPressed || actions.bellPressed || actions.dodgeDirection || actions.dodgePressed);
+          || actions.rushPressed || actions.bellPressed || actions.dodgePressed);
         update(Math.min(elapsed, 0.05), actions);
       } else {
         update(Math.min(elapsed, 0.05), actions);
@@ -1262,8 +1271,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
 
   function restart() {
     if (portrait.matches || run.mode === "title") return;
-    reset(run.difficulty);
-    focusScreen();
+    selectedDifficulty = hud.difficulty = run.difficulty;
+    showTitle();
   }
 
   function replay() {
@@ -1295,8 +1304,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     if (portrait.matches && run.mode !== "play") return;
     clearTransitionInput();
     setMode("title");
-    if (!portrait.matches) focusScreen();
     updateBossHud();
+    if (!portrait.matches) focusScreen();
   }
 
   function startGame() {

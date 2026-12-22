@@ -455,10 +455,11 @@ const sprites = (() => {
 
   function drawArmoredFoe(ctx, {type, stride, reach, windup, bright, back, side}) {
     const keeper = type === "keeper";
-    const height = keeper ? 8 : 0;
-    const plate = keeper ? "#6b555b" : "#566b6a";
-    const face = keeper ? "#c19769" : "#99a99a";
-    const rim = keeper ? "#e5b174" : "#d0d3a5";
+    const sentinel = type === "glassSentinel";
+    const height = keeper || sentinel ? 8 : 0;
+    const plate = sentinel ? "#37565c" : keeper ? "#6b555b" : "#566b6a";
+    const face = sentinel ? "#8ec7bd" : keeper ? "#c19769" : "#99a99a";
+    const rim = sentinel ? "#c6ffdd" : keeper ? "#e5b174" : "#d0d3a5";
     box(ctx, INK, -10 - stride * 2, -6, 7, 7);
     box(ctx, INK, 4 + stride * 2, -6, 8, 7);
     shape(ctx, INK, [[-15, -10], [-17, -20], [-9, -30 - height], [9, -30 - height], [17, -20], [15, -11], [8, -5], [-6, -5]]);
@@ -466,6 +467,10 @@ const sprites = (() => {
     line(ctx, face, 2, [[-12, -18], [-9, -24], [-5, -26 - height], [5, -26 - height], [11, -22]]);
     shape(ctx, face, [[-7, -26 - height], [-4, -32 - height], [6, -32 - height], [9, -25 - height], [6, -22 - height], [-4, -22 - height]]);
     if (keeper) shape(ctx, rim, [[-8, -31 - height], [-10, -37 - height], [-4, -34 - height], [1, -39 - height], [6, -34 - height], [11, -37 - height], [8, -31 - height]]);
+    if (sentinel) {
+      shape(ctx, rim, [[-8, -36], [0, -48], [9, -38], [5, -34], [-4, -34]]);
+      shape(ctx, face, [[0, -46], [0, -34], [5, -34], [8, -38]]);
+    }
     if (!back) line(ctx, windup > .3 ? "#ffcc8b" : "#2c3438", 1.9, [[-4, -26 - height], [side ? 8 : 6, -26 - height]]);
 
     const shieldX = (side ? 12 : 5) + reach * 4 - (back ? 14 : 0);
@@ -474,7 +479,8 @@ const sprites = (() => {
     shape(ctx, INK, [[-8, -9], [5, -10], [10, -5], [8, 4], [2, 10], [-7, 6]]);
     shape(ctx, bright ? FLASH : face, [[-7, -8], [4, -8], [8, -4], [6, 3], [2, 8], [-6, 5]]);
     line(ctx, rim, 1.05, [[-5, -5], [3, -6], [6, -4], [4, 3], [2, 5]]);
-    box(ctx, plate, -.8, -2, 3, 3);
+    if (sentinel) shape(ctx, plate, [[0, -5], [4, 0], [0, 5], [-4, 0]]);
+    else box(ctx, plate, -.8, -2, 3, 3);
     ctx.restore();
   }
 
@@ -482,7 +488,8 @@ const sprites = (() => {
     spitter: drawSpitter, volleySpitter: drawSpitter, sapSower: drawSpitter,
     hexer: drawHexer, mender: drawHexer, rootbinder: drawHexer,
     warden: drawArmoredFoe, gateWarden: drawArmoredFoe,
-    stonebreaker: drawArmoredFoe, eliteStonebreaker: drawArmoredFoe, keeper: drawArmoredFoe
+    stonebreaker: drawArmoredFoe, eliteStonebreaker: drawArmoredFoe,
+    keeper: drawArmoredFoe, glassSentinel: drawArmoredFoe
   };
 
   function drawEnemy(ctx, x, y, {angle = Math.PI / 2, moving = false, walk = 0, time = 0,
@@ -508,7 +515,7 @@ const sprites = (() => {
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     ctx.globalAlpha *= 1 - dead;
-    shadow(ctx, type === "keeper" ? 20 : type === "warden" ? 17 : 13);
+    shadow(ctx, type === "keeper" || type === "glassSentinel" ? 20 : type === "warden" ? 17 : 13);
     ctx.scale(turn, 1);
     const drawForm = TOWER_FORMS[type];
     if (drawForm) {
@@ -524,8 +531,9 @@ const sprites = (() => {
         line(ctx, "#ffb76a", 2, [[-7, -28], [0, -33], [7, -28]]);
       }
       if (charging || exposed || bossPhase > 0) {
+        const cueHeight = type === "glassSentinel" ? 14 : 0;
         line(ctx, exposed ? "#f8e9a8" : charging ? "#ffb469" : "#eab9a5", 2,
-          [[-9, -39], [0, -43 - bossPhase], [9, -39]]);
+          [[-9, -39 - cueHeight], [0, -43 - bossPhase - cueHeight], [9, -39 - cueHeight]]);
       }
       ctx.restore();
       return;

@@ -2,7 +2,7 @@ export interface Direction { x: number; y: number }
 export interface InputActions extends Direction {
   attackHeld: boolean; attackPressed: boolean;
   rushPressed: boolean; rushHeld: boolean; rushReleased: boolean; rushCanceled: boolean;
-  bellPressed: boolean; dodgeDirection: Direction | null; dodgePressed: boolean;
+  rushAim: Direction | null; bellPressed: boolean; dodgePressed: boolean;
   pausePressed: boolean; confirmPressed: boolean; navigate: number; gamepadActive: boolean;
 }
 type Action = "attack" | "rush" | "bell" | "confirm" | "dodge";
@@ -17,10 +17,9 @@ const actionKeys: Record<string, Action> = { KeyJ: "attack", Space: "attack", Ke
 const moveKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyA", "KeyD", "KeyW", "KeyS"]);
 const padButtons: Record<Action, number> = { attack: 0, rush: 2, bell: 3, confirm: 9, dodge: 10 };
 const still = { x: 0, y: 0 };
-const flickWindow = 320;
-const flickEdge = 0.65;
-const flickNeutral = 0.24;
-const sameFlickDirection = Math.cos(Math.PI / 6);
+const doubleTapWindow = 320;
+const tapDuration = 180;
+const touchSlop = 8;
 
 function direction(x: number, y: number, deadZone = 0): Direction {
   const length = Math.hypot(x, y);
@@ -74,11 +73,9 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
   const pointers = new Map<number, "attack" | "rush" | "bell">();
   const gameplayTouchZones = [moveZone, ...Object.values(buttons)];
   let stickPointer: number | null = null;
-  let stickOrigin: { x: number; y: number; radius: number } | undefined;
+  let stickOrigin: { x: number; y: number; radius: number; startedAt: number; dragged: boolean } | undefined;
   let stick = still;
-  let flickReady = true;
-  let firstFlick: (Direction & { timestamp: number }) | null = null;
-  let dodgeDirection: Direction | null = null;
+  let firstTap: number | null = null;
   let blurred = false;
   let padIndex: number | null = null;
   let hasSeenPad = false;
@@ -90,24 +87,33 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
   let inputMode: Mode | null = null;
   let inputFamily: Family | undefined;
   let lastNonPadMode: Mode | null = null;
-  let rushOwner: string | null = null;
+  let rushOwner: { id: string; origin?: Direction; aim: Direction | null } | null = null;
+  let releasedRushAim: Direction | null = null;
   let rushPressed = false;
   let rushReleased = false;
   let rushCanceled = false;
 
-  function beginRush(owner: string) {
+  function beginRush(owner: string, origin?: Direction) {
     if (rushOwner !== null) return;
-    rushOwner = owner;
+    rushOwner = { id: owner, origin, aim: null };
     rushPressed = true;
   }
 
   function endRush(owner: string, canceled = false) {
-    if (rushOwner !== owner) return;
+    if (rushOwner?.id !== owner) return;
+    releasedRushAim = canceled ? null : rushOwner.aim;
     rushOwner = null;
     if (canceled) {
       rushPressed = rushReleased = false;
       rushCanceled = true;
     } else rushReleased = true;
+  }
+
+  function aimRush(event: PointerEvent) {
+    if (rushOwner?.id !== `pointer:${event.pointerId}` || !rushOwner.origin) return;
+    const x = event.clientX - rushOwner.origin.x;
+    const y = event.clientY - rushOwner.origin.y;
+    rushOwner.aim = Math.hypot(x, y) > touchSlop ? direction(x, y) : null;
   }
 
   function setMode(mode: Mode | null, family?: Family) {
@@ -131,7 +137,6 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     stickPointer = null;
     stickOrigin = undefined;
     stick = still;
-    flickReady = true;
     joystick.classList.remove("active");
     joystick.style.removeProperty("--stick-origin-x");
     joystick.style.removeProperty("--stick-origin-y");
@@ -153,15 +158,16 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
   }
 
   function clear() {
-    if (rushOwner !== null) endRush(rushOwner, true);
+    if (rushOwner !== null) endRush(rushOwner.id, true);
     else if (rushPressed || rushReleased) {
       rushPressed = rushReleased = false;
       rushCanceled = true;
     }
+    releasedRushAim = null;
     keys.clear();
     pressed.clear();
     releaseStick();
-    firstFlick = dodgeDirection = null;
+    firstTap = null;
     const captures = [...pointers];
     pointers.clear();
     for (const [pointerId, action] of captures) releasePointer(buttons[action], pointerId);
@@ -226,7 +232,7 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     );
     const gamepad: PadState = blurred || document.hidden ? { movement: still } : readPad();
     const movement = keyboard !== still ? keyboard : stick !== still ? stick : gamepad.movement;
-    const input = {
+    const input: InputActions = {
       x: movement.x,
       y: movement.y,
       attackHeld: Boolean(held("KeyJ", "Space") || [...pointers.values()].includes("attack") || gamepad.attackHeld),
@@ -235,9 +241,9 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
       rushHeld: rushOwner !== null,
       rushReleased,
       rushCanceled,
+      rushAim: rushReleased ? releasedRushAim : rushOwner?.aim ?? null,
       bellPressed: pressed.has("bell") || Boolean(gamepad.bellPressed),
-      dodgeDirection,
-      dodgePressed: Boolean(gamepad.dodgePressed),
+      dodgePressed: pressed.has("dodge") || Boolean(gamepad.dodgePressed),
       pausePressed: pressed.has("pause") || Boolean(gamepad.pausePressed),
       confirmPressed: Boolean(gamepad.confirmPressed),
       navigate: gamepad.navigate || 0,
@@ -245,7 +251,7 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     };
     pressed.clear();
     rushPressed = rushReleased = rushCanceled = false;
-    dodgeDirection = null;
+    releasedRushAim = null;
     return input;
   }
 
@@ -328,27 +334,15 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
   listen(document, "touchstart", preventGameplayZoom, { passive: false });
   listen(document, "touchmove", preventGameplayZoom, { passive: false });
 
-  function readFlick(vector: Direction, timestamp: number) {
-    const length = Math.hypot(vector.x, vector.y);
-    if (length <= flickNeutral) flickReady = true;
-    if (!flickReady || length < flickEdge) return;
-    flickReady = false;
-    const current = { x: vector.x / length, y: vector.y / length };
-    if (firstFlick && timestamp - firstFlick.timestamp <= flickWindow &&
-        current.x * firstFlick.x + current.y * firstFlick.y >= sameFlickDirection) {
-      dodgeDirection = current;
-      firstFlick = null;
-    } else {
-      firstFlick = { ...current, timestamp };
-    }
-  }
-
   function moveStick(event: PointerEvent) {
     if (stickPointer !== event.pointerId) return;
-    const { x, y, radius } = stickOrigin!;
-    const raw = direction((event.clientX - x) / radius, (event.clientY - y) / radius);
+    const origin = stickOrigin!;
+    const { x, y, radius } = origin;
+    const dx = event.clientX - x;
+    const dy = event.clientY - y;
+    if (Math.hypot(dx, dy) > touchSlop) origin.dragged = true;
+    const raw = origin.dragged ? direction(dx / radius, dy / radius) : still;
     stick = direction(raw.x, raw.y, 0.08);
-    readFlick(raw, event.timeStamp);
     thumb.style.setProperty("--stick-x", raw.x * radius + "px");
     thumb.style.setProperty("--stick-y", raw.y * radius + "px");
   }
@@ -363,13 +357,20 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     joystick.style.setProperty("--stick-origin-y", event.clientY - top + "px");
     joystick.classList.add("active");
     const radius = Math.max(1, (joystick.getBoundingClientRect().width - thumb.offsetWidth) / 2);
-    stickOrigin = { x: event.clientX, y: event.clientY, radius };
+    stickOrigin = { x: event.clientX, y: event.clientY, radius, startedAt: event.timeStamp, dragged: false };
   });
   listen(moveZone, "pointermove", moveStick);
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
     listen(moveZone, type, event => {
       if (event.pointerId !== stickPointer) return;
-      if (event.type !== "pointerup") firstFlick = dodgeDirection = null;
+      const { x, y, startedAt, dragged } = stickOrigin!;
+      const tap = type === "pointerup" && !dragged && event.timeStamp - startedAt <= tapDuration &&
+        Math.hypot(event.clientX - x, event.clientY - y) <= touchSlop;
+      if (!tap) firstTap = null;
+      else if (firstTap !== null && event.timeStamp - firstTap <= doubleTapWindow) {
+        pressed.add("dodge");
+        firstTap = null;
+      } else firstTap = event.timeStamp;
       releaseStick();
     });
   }
@@ -381,14 +382,19 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
       button.setPointerCapture(event.pointerId);
       pointers.set(event.pointerId, action);
       button.classList.add("active");
-      if (action === "rush") beginRush(`pointer:${event.pointerId}`);
+      if (action === "rush") beginRush(`pointer:${event.pointerId}`,
+        event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : undefined);
       else pressed.add(action);
     });
+    if (action === "rush") listen(button, "pointermove", aimRush);
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
       listen(button, type, event => {
         if (pointers.get(event.pointerId) !== action) return;
         pointers.delete(event.pointerId);
-        if (action === "rush") endRush(`pointer:${event.pointerId}`, event.type !== "pointerup");
+        if (action === "rush") {
+          if (type === "pointerup") aimRush(event);
+          endRush(`pointer:${event.pointerId}`, type !== "pointerup");
+        }
         if (![...pointers.values()].includes(action)) button.classList.remove("active");
         releasePointer(button, event.pointerId);
       });

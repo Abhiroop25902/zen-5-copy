@@ -10,9 +10,10 @@ export const enemyTypes = {
   mender: { label: "Moss Mender", health: 35, speed: 46, attacks: ["mend", "bite"] },
   volleySpitter: { label: "Volley Spitter", health: 54, speed: 45, attacks: ["splitSpit", "spit"] },
   eliteStonebreaker: { label: "Elite Stonebreaker", health: 86, speed: 40, attacks: ["stoneSlam", "quickLunge"] },
-  gateWarden: { label: "Gate Warden", health: 158, speed: 39, frontalArmor: 0.65 },
+  gateWarden: { label: "Gate Warden", health: 188, speed: 39, frontalArmor: 0.65 },
   rootbinder: { label: "Rootbinder", health: 226, speed: 36 },
-  keeper: { label: "Tower Keeper", health: 318, speed: 42, frontalArmor: 0.73 }
+  keeper: { label: "Tower Keeper", health: 318, speed: 42, frontalArmor: 0.73 },
+  glassSentinel: { label: "Glass Sentinel", health: 360, speed: 41, frontalArmor: 0.78 }
 };
 
 export const enemyAttacks = {
@@ -56,7 +57,15 @@ export const enemyAttacks = {
   keeperLunge: { kind: "heavyLane", setup: 105, reach: 114, lane: 16, windup: 0.78,
     recovery: 1.13, speed: 310, damage: 28, tell: "lungeTell", sound: "rush" },
   keeperCharge: { kind: "heavyLane", heavy: true, setup: 122, reach: 154, lane: 26,
-    windup: 1.60, recovery: 1.60, speed: 345, damage: 80, tell: "lungeTell", sound: "slam" }
+    windup: 1.60, recovery: 1.60, speed: 345, damage: 80, tell: "lungeTell", sound: "slam" },
+  sentinelVolley: { kind: "spit", setup: 155, reach: 218, lane: 8, windup: 1.02,
+    recovery: 0.95, spread: [-0.41, 0, 0.41], projectileSpeed: 145, damage: 18,
+    tell: "shadeTell", sound: "spit" },
+  sentinelFan: { kind: "spit", setup: 155, reach: 218, lane: 8, windup: 1.14,
+    recovery: 0.98, spread: [0, -0.32, 0.32, -0.63, 0.63], shotDelay: 0.10,
+    projectileSpeed: 145, damage: 18, tell: "shadeTell", sound: "spit" },
+  sentinelCharge: { kind: "heavyLane", heavy: true, setup: 126, reach: 162, lane: 25,
+    windup: 1.50, recovery: 1.65, speed: 335, damage: 72, tell: "lungeTell", sound: "slam" }
 };
 
 const spawn = (type: string, x: number, y: number) => ({ type, x, y });
@@ -75,7 +84,12 @@ const keeper = [
     summons: [spawn("mender", 136, 179), spawn("stonebreaker", 319, 188)] },
   { threshold: 0.28, damageTaken: 0.8, moves: ["keeperVolley", "keeperLunge", "keeperCharge"] }
 ];
-const themes = ["moss-court", "flooded-cloister", "lantern-foundry"];
+const glassSentinel = [
+  { damageTaken: 1, moves: ["sentinelVolley", "keeperSwipe"] },
+  { threshold: 0.64, damageTaken: 0.9, moves: ["sentinelCharge", "sentinelVolley", "keeperSwipe"] },
+  { threshold: 0.29, damageTaken: 0.8, moves: ["sentinelFan", "keeperSwipe", "sentinelCharge"] }
+];
+const themes = ["moss-court", "flooded-cloister", "lantern-foundry", "glass-conservatory"];
 export const floors = [
   { name: "Shades", timeBudget: 20, spawns: [spawn("shade", 308, 149), spawn("shade", 232, 104)] },
   { name: "Runners", timeBudget: 26, spawns: [spawn("runner", 147, 116), spawn("runner", 328, 124), spawn("runner", 297, 198)] },
@@ -91,13 +105,22 @@ export const floors = [
   { name: "Hammer Hall", timeBudget: 50, spawns: [spawn("eliteStonebreaker", 301, 127), spawn("stonebreaker", 157, 181), spawn("mender", 337, 159)] },
   { name: "Furnace Lanes", timeBudget: 52, spawns: [spawn("volleySpitter", 304, 95), spawn("sapSower", 355, 157), spawn("eliteStonebreaker", 154, 179)] },
   { name: "The Last Guard", timeBudget: 55, spawns: [spawn("eliteStonebreaker", 321, 126), spawn("hexer", 174, 101), spawn("mender", 344, 179), spawn("twinRunner", 156, 184)] },
-  { name: "Tower Keeper", timeBudget: 95, phases: keeper, spawns: [spawn("keeper", 315, 126)] }
+  { name: "Tower Keeper", timeBudget: 95, phases: keeper, spawns: [spawn("keeper", 315, 126)] },
+  { name: "Glass Gallery", timeBudget: 52, spawns: [spawn("warden", 288, 151), spawn("volleySpitter", 354, 110)] },
+  { name: "Opposing Lanes", timeBudget: 54,
+    spawns: [spawn("volleySpitter", 143, 101), spawn("volleySpitter", 350, 191), spawn("twinRunner", 318, 111)] },
+  { name: "Overgrown Bay", timeBudget: 58,
+    spawns: [spawn("eliteStonebreaker", 300, 130), spawn("mender", 351, 167), spawn("sapSower", 144, 190)] },
+  { name: "The Inner Court", timeBudget: 62,
+    spawns: [spawn("eliteStonebreaker", 281, 152), spawn("volleySpitter", 349, 111), spawn("mender", 360, 173), spawn("hexer", 143, 117)] },
+  { name: "Glass Sentinel", timeBudget: 105, phases: glassSentinel, spawns: [spawn("glassSentinel", 315, 125)] }
 ].map((floor, index) => ({ ...floor, theme: themes[Math.floor(index / 5)] }));
 
+const skillCooldown = 10;
 export const skills = {
-  rush: { label: "Shield Rush", cooldown: 6, damage: 16, reach: 80, duration: 0.24,
+  rush: { label: "Shield Rush", cooldown: skillCooldown, damage: 16, reach: 80, duration: 0.24,
     push: 115, stagger: 0.25, halfWidth: 22, shieldOffset: 15, buffer: 0.34 },
-  bell: { label: "Bellbreaker", cooldown: 10, damage: 28, reach: 53, duration: 0.50, push: 88, stagger: 0.45 },
+  bell: { label: "Bellbreaker", cooldown: skillCooldown, damage: 28, reach: 53, duration: 0.50, push: 88, stagger: 0.45 },
   dodge: { duration: 0.17, distance: 34 }
 };
 export const difficulties = {
@@ -112,8 +135,8 @@ export const arenaView = { x: 240, y: 147, radiusX: 190, radiusY: 96 };
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
 export function floorPoints(elapsedSeconds: number, budgetSeconds: number, health: number, maxHealth: number, difficulty: keyof typeof difficulties = "medium") {
-  const speed = Math.round(42 * clamp(1 - elapsedSeconds / budgetSeconds));
-  const healthBonus = Math.round(28 * clamp(health / maxHealth));
+  const speed = Math.round(30 * clamp(1 - elapsedSeconds / budgetSeconds));
+  const healthBonus = Math.round(20 * clamp(health / maxHealth));
   return Math.round((1000 + speed + healthBonus) * difficulties[difficulty].score);
 }
 

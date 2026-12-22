@@ -191,48 +191,63 @@ test("Continue and movement require fresh controller input after clearing held s
   assert.equal(mode(), null);
 });
 
-test("Dodge requires fresh directional flicks and survives an ordinary thumb lift", () => {
-  const { input, pointer, moveZone } = setup();
-  const stick = (type, x, timeStamp, id = 1) => pointer(moveZone, type, id, x, 100, { timeStamp });
-  stick("pointerdown", 100, 1);
-  stick("pointermove", 120, 30);
-  stick("pointermove", 125, 60);
-  assert.equal(input.read().dodgeDirection, null);
-  stick("pointermove", 101, 100);
-  stick("pointermove", 130, 130);
-  assert.equal(input.read().dodgeDirection.x, 1);
-  assert.equal(input.read().dodgeDirection, null);
+test("two short taps on the movement zone trigger one Dodge without steering", () => {
+  const { input, pointer, moveZone, buttons } = setup();
+  const stick = (type, id, x, timeStamp) => pointer(moveZone, type, id, x, 100, { timeStamp });
+  pointer(buttons.attack, "pointerdown", 1, 600, 190);
+  stick("pointerdown", 2, 100, 10);
+  stick("pointermove", 2, 105, 20);
+  let state = input.read();
+  assert.equal(state.x, 0);
+  assert.equal(state.attackHeld, true);
+  stick("pointerup", 2, 103, 30);
+  assert.equal(input.read().dodgePressed, false);
 
-  stick("pointermove", 100, 150);
-  stick("pointermove", 76, 180);
-  stick("pointerup", 76, 200);
-  stick("pointerdown", 140, 210, 2);
-  stick("pointermove", 115, 240, 2);
-  assert.equal(input.read().dodgeDirection.x, -1);
+  stick("pointerdown", 3, 150, 170);
+  assert.equal(input.read().dodgePressed, false);
+  stick("pointerup", 3, 150, 350);
+  stick("lostpointercapture", 3, 150, 350);
+  state = input.read();
+  assert.equal(state.dodgePressed, true);
+  assert.equal(state.x, 0);
+  assert.equal(state.y, 0);
+  assert.equal(state.attackHeld, true);
+  assert.equal(input.read().dodgePressed, false);
+
+  stick("pointerdown", 4, 150, 375);
+  stick("pointerup", 4, 150, 395);
+  assert.equal(input.read().dodgePressed, false);
 });
 
-test("a slow or mismatched flick pair and cancelled movement leave no Dodge edge", () => {
-  const { input, pointer, moveZone } = setup();
-  const stick = (type, x, timeStamp, id = 1) => pointer(moveZone, type, id, x, 100, { timeStamp });
-  stick("pointerdown", 100, 1);
-  stick("pointermove", 125, 30);
-  stick("pointermove", 100, 60);
-  stick("pointermove", 125, 400);
-  assert.equal(input.read().dodgeDirection, null);
-  stick("pointermove", 100, 410);
-  stick("pointermove", 75, 440);
-  assert.equal(input.read().dodgeDirection, null);
-  stick("pointermove", 100, 460);
-  stick("pointermove", 75, 485);
-  stick("pointercancel", 75, 495);
-  assert.equal(input.read().dodgeDirection, null);
-  stick("pointerdown", 100, 500, 2);
-  stick("pointermove", 75, 540, 2);
-  assert.equal(input.read().dodgeDirection, null);
-  input.clear();
-  stick("pointerdown", 100, 560, 3);
-  stick("pointermove", 75, 580, 3);
-  assert.equal(input.read().dodgeDirection, null);
+test("slow taps, holds, drags, and interrupted pointers leave no Dodge edge", () => {
+  const attempts = {
+    "late second tap": { down: 355, up: 380, pairsWithNext: true },
+    "long press": { up: 300 },
+    "drag that returns to center": { dragged: true },
+    "release outside the tap area between movement samples": { endX: 120 },
+    "pointer cancellation": { finish: "pointercancel" },
+    "lost capture": { finish: "lostpointercapture" },
+    "cleared input": { finish: "clear" },
+  };
+  for (const [label, { down = 100, up = 130, endX = 100, dragged = false, finish = "pointerup", pairsWithNext = false }]
+    of Object.entries(attempts)) {
+    const { input, pointer, moveZone } = setup();
+    const stick = (type, id, x, timeStamp) => pointer(moveZone, type, id, x, 100, { timeStamp });
+    stick("pointerdown", 1, 100, 10);
+    stick("pointerup", 1, 100, 30);
+    stick("pointerdown", 2, 100, down);
+    if (dragged) {
+      stick("pointermove", 2, 125, 110);
+      assert.equal(input.read().x, 1);
+      stick("pointermove", 2, 100, 120);
+    }
+    if (finish === "clear") input.clear();
+    else stick(finish, 2, endX, up);
+    assert.equal(input.read().dodgePressed, false, label);
+    stick("pointerdown", 3, 100, up + 10);
+    stick("pointerup", 3, 100, up + 30);
+    assert.equal(input.read().dodgePressed, pairsWithNext, `${label} followed by a fresh tap`);
+  }
 });
 
 test("pinch prevention is limited to two or more touches involving active gameplay", () => {
@@ -285,8 +300,11 @@ test("Rush tracks its owning press, fast release, accessible click, and cancella
   assert.equal(state.rushPressed, true);
   assert.equal(state.rushHeld, true);
   pointer(buttons.rush, "pointerdown", 1, 500, 180);
-  pointer(buttons.rush, "pointerup", 1, 500, 180);
-  assert.equal(input.read().rushReleased, false);
+  pointer(buttons.rush, "pointermove", 1, 500, 100);
+  pointer(buttons.rush, "pointerup", 1, 500, 100);
+  state = input.read();
+  assert.equal(state.rushReleased, false);
+  assert.equal(state.rushAim, null);
   key("keyup", "KeyQ");
   state = input.read();
   assert.equal(state.rushReleased, true);
@@ -294,16 +312,19 @@ test("Rush tracks its owning press, fast release, accessible click, and cancella
   assert.equal(input.read().rushReleased, false);
 
   pointer(buttons.rush, "pointerdown", 2, 500, 180);
-  pointer(buttons.rush, "pointerup", 2, 500, 180);
+  pointer(buttons.rush, "pointerup", 2, 503, 178);
   state = input.read();
   assert.equal(state.rushPressed, true);
   assert.equal(state.rushReleased, true);
+  assert.equal(state.rushAim, null);
   pointer(buttons.rush, "pointerdown", 3, 500, 180);
-  input.read();
-  pointer(buttons.rush, "pointercancel", 3, 500, 180);
+  pointer(buttons.rush, "pointermove", 3, 500, 100);
+  assert.equal(input.read().rushAim.y, -1);
+  pointer(buttons.rush, "pointercancel", 3, 500, 100);
   state = input.read();
   assert.equal(state.rushCanceled, true);
   assert.equal(state.rushReleased, false);
+  assert.equal(state.rushAim, null);
 
   const click = new Event("click");
   click.detail = 0;
@@ -311,6 +332,7 @@ test("Rush tracks its owning press, fast release, accessible click, and cancella
   state = input.read();
   assert.equal(state.rushPressed, true);
   assert.equal(state.rushReleased, true);
+  assert.equal(state.rushAim, null);
   key("keydown", "KeyQ");
   input.read();
   input.clear();
@@ -318,6 +340,57 @@ test("Rush tracks its owning press, fast release, accessible click, and cancella
   state = input.read();
   assert.equal(state.rushCanceled, true);
   assert.equal(state.rushReleased, false);
+});
+
+test("the captured Rush thumb aims and releases outside the button independently of movement", () => {
+  const { input, pointer, moveZone, buttons } = setup();
+  const rush = buttons.rush;
+  pointer(moveZone, "pointerdown", 1, 100, 150);
+  pointer(moveZone, "pointermove", 1, 160, 150);
+  pointer(rush, "pointerdown", 2, 505, 181);
+  assert.equal(rush.hasPointerCapture(2), true);
+  pointer(rush, "pointermove", 2, 505, 80);
+  pointer(rush, "pointermove", 3, 600, 300);
+  let state = input.read();
+  assert.equal(state.x, 1);
+  assert.equal(state.y, 0);
+  assert.equal(state.rushPressed, true);
+  assert.equal(state.rushHeld, true);
+  assert.deepEqual({ ...state.rushAim }, { x: 0, y: -1 });
+
+  pointer(rush, "pointerup", 2, 535, 141);
+  pointer(rush, "lostpointercapture", 2, 535, 141);
+  assert.equal(rush.hasPointerCapture(2), false);
+  state = input.read();
+  assert.equal(state.x, 1);
+  assert.equal(state.rushHeld, false);
+  assert.equal(state.rushReleased, true);
+  assert.deepEqual({ ...state.rushAim }, { x: 0.6, y: -0.8 });
+  assert.equal(input.read().rushAim, null);
+
+  pointer(rush, "pointerdown", 4, 505, 181);
+  pointer(rush, "pointerup", 4, 505, 100);
+  state = input.read();
+  assert.equal(state.rushPressed, true);
+  assert.equal(state.rushReleased, true);
+  assert.equal(state.rushAim.y, -1);
+
+  pointer(rush, "pointerdown", 5, 505, 181);
+  pointer(rush, "pointermove", 5, 505, 100);
+  input.clear();
+  pointer(rush, "pointerup", 5, 505, 100);
+  state = input.read();
+  assert.equal(state.rushCanceled, true);
+  assert.equal(state.rushReleased, false);
+  assert.equal(state.rushAim, null);
+
+  pointer(rush, "pointerdown", 6, 505, 181);
+  pointer(rush, "pointerup", 6, 505, 100);
+  input.clear();
+  state = input.read();
+  assert.equal(state.rushCanceled, true);
+  assert.equal(state.rushReleased, false);
+  assert.equal(state.rushAim, null);
 });
 
 test("L3 and Rush use fresh controller edges and suppress held inputs after clear", () => {
@@ -332,6 +405,7 @@ test("L3 and Rush use fresh controller edges and suppress held inputs after clea
   assert.equal(state.dodgePressed, true);
   assert.equal(state.rushPressed, true);
   assert.equal(state.rushHeld, true);
+  assert.equal(state.rushAim, null);
   assert.equal(input.read().dodgePressed, false);
   pad.buttons[2].pressed = false;
   state = input.read();

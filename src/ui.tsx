@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { skills } from "./tower.ts";
+import { floors, skills } from "./tower.ts";
 import type { Difficulty } from "./tower.ts";
 
 export type GameMode = "title" | "play" | "paused" | "clear" | "won" | "lost";
@@ -24,7 +24,8 @@ export interface UIView {
   fullscreenAvailable: boolean;
   fullscreenActive: boolean;
   clear: { title: string; copy: string };
-  result: { title: string; copy: string; difficulty: string; score: string; best: string; legacyBest: string; retry: string; replay: string };
+  result: { title: string; copy: string; difficulty: string; score: string; best: string;
+    fifteenFloorBest: string; legacyBest: string; retry: string; replay: string };
 }
 export interface UIHandlers {
   start(): void;
@@ -41,12 +42,13 @@ export interface UIHandlers {
 }
 export const initialView: UIView = {
   mode: "title", difficulty: "medium", portrait: false,
-  health: 100, maxHealth: 100, floor: 1, totalFloors: 15, enemies: 0, bossFloor: false, boss: null,
+  health: 100, maxHealth: 100, floor: 1, totalFloors: floors.length, enemies: 0, bossFloor: false, boss: null,
   cooldowns: { rush: { remaining: 0, total: skills.rush.cooldown }, bell: { remaining: 0, total: skills.bell.cooldown } },
   hints: { move: "Move with WASD or the arrow keys.", attack: "J / Space", rush: "Q", bell: "E", keyboard: true },
   notice: "", soundEnabled: true, audioUnlock: false, fullscreenAvailable: false, fullscreenActive: false,
   clear: { title: "", copy: "" },
-  result: { title: "", copy: "", difficulty: "", score: "", best: "", legacyBest: "", retry: "Retry current floor", replay: "Play Again" }
+  result: { title: "", copy: "", difficulty: "", score: "", best: "", fifteenFloorBest: "", legacyBest: "",
+    retry: "Retry current floor", replay: "Play Again" }
 };
 
 function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
@@ -117,7 +119,10 @@ function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
       <section className="outcome" id="outcome" aria-labelledby="outcome-title" hidden={!resultVisible}><div className="outcome-card">
         <h1 id="outcome-title">{view.result.title}</h1><p id="outcome-copy">{view.result.copy}</p><p id="result-difficulty">{view.result.difficulty}</p>
         <dl className="score-summary" id="score-summary"><div><dt>Run score</dt><dd id="result-score">{view.result.score}</dd></div><div><dt>Personal best</dt><dd id="result-best">{view.result.best}</dd></div></dl>
-        <dl className="score-summary" id="legacy-score-summary" hidden={!view.result.legacyBest}><div><dt>10-floor best</dt><dd id="result-legacy-best">{view.result.legacyBest}</dd></div></dl>
+        <dl className="score-summary" id="legacy-score-summary" hidden={!view.result.fifteenFloorBest && !view.result.legacyBest}>
+          <div><dt>15-floor best</dt><dd id="result-fifteen-floor-best">{view.result.fifteenFloorBest}</dd></div>
+          <div><dt>10-floor best</dt><dd id="result-legacy-best">{view.result.legacyBest}</dd></div>
+        </dl>
         <div className="outcome-actions"><button className="secondary-button" id="retry" type="button" hidden={view.mode === "won"} onClick={handlers.retry}>{view.result.retry}</button><button className="primary-button" id="replay" type="button" onClick={handlers.replay}>{view.result.replay}</button></div>
       </div></section>
     </div>
