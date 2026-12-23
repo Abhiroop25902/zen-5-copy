@@ -1,6 +1,51 @@
-# About this project
+# Next session
 
-This project was built entirely using Skydive as a test of its capabilities. Skydive operated the Codex development session and set up the GitHub push and GitHub Pages, handling the project end to end while I watched and refined it. It watched Zenonia 5 videos and adjusted their playback speed to study the game's animation style and voices, aiming to make both similar to the original game.
+1. **Make Dodge look and feel like a Zenonia 5 dash (not a jump).** Directional Dodge on the fixed joystick is now live (`1170455`), but Dodge currently freezes the character in an upright standing pose (`src/game.ts`, `src/sprites.js`) and translates linearly with no VFX/SFX, making it read like a jump or pop. Study *Zenonia 5* dash footage ([Paladin gameplay reference](https://youtu.be/2oFe2mVspUo?t=1762)) so Dodge reads as a grounded, high-speed dash:
+   - **Grounded dash pose**: Pass Dodge state/progress into `drawPlayer()` (`src/sprites.js`) so the character leans low into the dash direction with trailing shield/weapon posture and a stretched ground shadow (no vertical jump lift).
+   - **Afterimages & ground VFX**: Spawn 2–3 fading translucent afterimage silhouettes along the dash path, a brief ground dust puff on takeoff, and crisp directional speed streaks (`src/game.ts`, respecting `prefers-reduced-motion`).
+   - **Burst-to-settle motion curve**: Use an eased velocity curve (snappy launch, quick deceleration into landing) while preserving total distance, wall collision, and the exact protected i-frame window (`src/game.ts`, `src/tower.ts`).
+   - **Dash audio cue**: Add a short, crisp dash whoosh sound cue (`src/audio.js`).
+2. **Add dash attacks at Dodge landing.** A fresh Attack press as Dodge starts or during travel queues one hit in the Dodge direction. The hit comes out at the end of Dodge, after its protected movement. Paladin uses a short melee sweep and Wizard fires a quick bolt. [Hades dash-strike gameplay tutorial](https://www.youtube.com/watch?v=cpnOOhSftGc&t=353s)
+3. **Show the shield that pushes during Shield Rush.** Add a large forward shield aura that moves with the Paladin and shows the same contact width as the push. Foes it catches stay ahead of the shield through the charge. Check walls, armored charges, and enemies near the edge. [Hades Aegis gameplay](https://www.youtube.com/watch?v=xzs2P22S7wQ&t=26s)
+4. **Add the Wizard as the next playable class.** The proposed pair is **Frost Seal**, a ground burst that briefly slows ordinary enemies, and **Cinder Thread**, an aimed series of ranged hits. The roles draw on Mental Break and Mana Drain. Make both classes available for playtesting and keep a separate personal best for each class and difficulty. [Zenonia 5 boss guide](https://gamelytic.com/zenonia-5-complete-boss-walkthrough/)
+5. **Extend the tower to Floor 25 in the same phase.** Plan four encounters and a phased boss in a fifth arena. Floor 20 becomes a clear with Continue and Floor 25 becomes the new victory. Keep the previous 20-floor Paladin records and balance the new floors for both classes.
+6. **Add more enemy visual variety.** Many of the 15 enemy types currently reuse the same base silhouettes (`drawSpitter`, `drawHexer`, `drawArmoredFoe`, and `shade`/`runner` in `src/sprites.js`, `src/tower.ts`), making them look too similar during combat. Give enemy types and bosses distinct silhouettes, proportions, animations, and color accents so each creature reads clearly at a glance.
+7. **Overhaul sound design so effects feel less mechanical.** The current Web Audio effects (`src/audio.js`) sound mechanical/synthetic. Rework the synthesis for combat hits, swings, dashes, skills, enemy tells, and floor cues so they feel more organic, textured, and weighty (richer harmonic layering, per-hit pitch/timbre variation, fuller transient shaping, and less sterile pure sine sweeps).
+8. **Auto-target closest foe or reshape close-range Paladin attack hitbox.** Basic attacks currently use a conical hitbox (`inCone` in `src/game.ts`, with only a `distance < 8` point-blank fallback) and `startAttack()` snaps swings to 4 cardinal directions, which still causes misses when combo forward-advance puts the Paladin very close to or slightly past an enemy. Evaluate either auto-turning attacks toward the closest in-range enemy or switching the melee hitbox to a forward rectangle/capsule with generous close-body overlap (or combining soft closest-target facing with a forgiving close-range sweep), while preserving intentional turn-away behavior.
+
+# 20-floor update playtest notes
+
+Phone playtest follow-ups for the [deployed migration and combat update](https://github.com/Abhiroop25902/zen-5-copy/commit/e8829861f651c70f66ce70e8699a175f57b6ab55).
+
+1. **Aim Shield Rush from its button.** On touch, press and hold Shield Rush, drag that same thumb to aim the lane, then release to cast in the indicated direction. Keep the movement joystick independent. For example, walking east with the left thumb while aiming north with the right thumb should cast north. Check two-thumb play and release outside the button on a phone. [Mobile Legends gameplay reference at 1:38](https://www.youtube.com/watch?v=whyCcAcdnCk&t=98s)
+2. **Match the skill cooldowns.** Give Shield Rush and Bellbreaker the same cooldown length so they can be used together on a repeatable cadence. Choose the shared duration during playtesting and try rushing enemies into Bellbreaker range, then chaining the two skills again when they are ready.
+3. **Keep basic combos on the enemy.** Reproduce the case where the first hit deals damage, then the Paladin passes the enemy and the follow-up hits miss. Fix the interaction between player advance and enemy displacement so a close target that stays within reach can take successive hits. Check while holding movement and Attack together, including against bosses and at a wall.
+4. **Check the forward attack cone.** Reproduce misses against enemies that appear to be directly in front of the Paladin. Compare the visible swing with the hit area and try a wider cone. Check close and diagonal targets as well as the edges of the cone.
+5. **Ask for difficulty after Reset.** Return to the difficulty selector when the player chooses Reset to Floor 1, and wait for Start Game before beginning a new run on the chosen difficulty. Retry Current Floor continues the existing run at its current difficulty.
+
+# Earlier next-session notes
+
+1. **Shield Rush area of effect.** Update the area covered by Shield Rush so its hits feel right.
+2. **Skill cooldowns.** Increase the cooldowns for both skills to make skill combinations more valuable. Decide the timings during the next session.
+3. **Boss health.** Increase boss health. On Hard, staggering a boss currently makes it too easy to defeat quickly.
+4. **Boss status text.** Stop explicitly displaying the “Desperate” state during boss fights.
+5. **Joystick Dodge.** Fix double-tapping the joystick to dash sometimes focusing a page element and zooming the page.
+6. **Attack combo and knockback.** The character moves forward after the first hit while the enemy stays in place, causing the next attack to miss. Consider basic-attack knockback as a fix, with a little more knockback on the final attack.
+7. **Player health bar.** Consider integrating the health bar into the game window, inspired by its placement in Zenonia 5.
+8. **Boss fight HUD.** Show the boss name and health bar at the top, move the floor number to the top right, and hide the remaining-enemies count during boss fights.
+9. **Floors 16–20.** Plan the next five floors and their encounters.
+10. controller -> how to dash -> maybe my pressing LT?
+11. also chrome has lag why?
+12. plan bigger arena, and less bg sprites
+13. no need to explicitly mention "CRIT", maybe bigger number? check zenonia
+14. attacks are too focused on atk direction, maybe increasing width?
+15. aoe skill does not match the aoe attack radius
+16. maybe consider phaser, ts, react tech stack future sessions will have easier time developing stuffs
+17. with phaser, ts, react -> consider using learnigs from https://ai.engineer/code/2026/talks/lauren-tan into the mix as well
+
+
+
+- double tap dash is confusing and does not work sometimes, maybe simplify it to double tap to dash in player direction rather than double tap with direction
 
 # Current release and future roadmap
 
@@ -12,7 +57,7 @@ The Briar Stair expands the tower to 15 floors with three difficulty levels, thr
 - Add verified online leaderboards with separate Easy, Medium, and Hard boards and scoring-rule versions.
 - Design the gear and inventory milestone described below.
 
-# Next session
+# Previous session notes
 
 1. **Fix zoom during two-thumb combat.** Page zoom still occurs on a touchscreen when the player holds the floating joystick to move and repeatedly taps Attack with the other thumb. Reproduce that sequence on a physical phone and verify the viewport scale stays steady while movement and attacks register.
 2. **Swap the touch skill buttons.** Exchange the positions of Shield Rush (dash) and Bellbreaker (area attack) in the touch layout so Shield Rush sits next to Attack. Each button should display its own cooldown after the swap.

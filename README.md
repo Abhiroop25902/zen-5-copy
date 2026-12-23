@@ -2,6 +2,8 @@
 
 The Briar Stair is an original top-down arena game for the browser. Play a Paladin through twenty floors, with a boss on each fifth floor.
 
+Development started with Skydive as a test of its capabilities. Skydive operated the initial Codex development sessions and set up the GitHub push and GitHub Pages end to end while I watched and refined it, studying *Zenonia 5* gameplay videos (at adjusted playback speeds) to guide the game's animation style and audio feel.
+
 ## Play
 
 Open [index.html](index.html) directly in Chrome, or serve the folder with `python3 -m http.server --bind 127.0.0.1` and visit `http://127.0.0.1:8000`. Choose Easy, Medium, or Hard on the title screen, then select **Start Game**. GitHub Pages serves the same files over HTTPS. Sound starts enabled and plays once the browser accepts a key press or tap. A controller-only session may show a **Tap to enable sound** button.
