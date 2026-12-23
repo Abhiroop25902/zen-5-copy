@@ -411,6 +411,7 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 .outcome-card h1 { margin: 0; font: 500 clamp(25px, 6vw, 40px)/1.1 Georgia, serif; }
 .outcome-card p { margin: 7px 0 16px; color: var(--muted); font-size: 13px; }
+#result-meta { margin-top: -10px; }
 .outcome-card p:empty, .score-summary div:has(dd:empty) { display: none; }
 .screen:has(.outcome:not([hidden])) :is(.combat-controls, .move-zone, .tools, .audio-unlock) { visibility: hidden; }
 .outcome button:focus { outline: 2px solid var(--bright); outline-offset: 3px; }
@@ -418,21 +419,21 @@ canvas { display: block; width: 100%; height: 100%; }
 .start-card {
   display: grid;
   justify-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .start-card h1 { color: var(--bright); }
-.difficulty { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
-.difficulty legend { margin-inline: auto; padding-bottom: 5px; color: var(--muted); font-size: 12px; }
-.difficulty-options { display: flex; justify-content: center; gap: 6px; }
-.difficulty-options label { display: flex; cursor: pointer; }
-.difficulty-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.difficulty-options span {
+.hero-class, .difficulty { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.hero-class legend, .difficulty legend { margin-inline: auto; padding-bottom: 5px; color: var(--muted); font-size: 12px; }
+.class-options, .difficulty-options { display: flex; justify-content: center; gap: 6px; }
+.class-options label, .difficulty-options label { display: flex; cursor: pointer; }
+.class-options input, .difficulty-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.class-options span, .difficulty-options span {
   display: grid;
   place-items: center;
-  min-width: 56px;
+  min-width: 64px;
   min-height: 44px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   border: 1px solid var(--edge);
   border-radius: 5px;
   background: #232f25;
@@ -440,8 +441,8 @@ canvas { display: block; width: 100%; height: 100%; }
   font-weight: 700;
 }
 
-.difficulty-options input:checked + span { color: var(--bright); border-color: var(--gold); background: #453622; }
-.difficulty-options input:focus-visible + span { outline: 2px solid var(--bright); outline-offset: 2px; }
+.class-options input:checked + span, .difficulty-options input:checked + span { color: var(--bright); border-color: var(--gold); background: #453622; }
+.class-options input:focus + span, .difficulty-options input:focus + span { outline: 2px solid var(--bright); outline-offset: 2px; }
 
 .score-summary, .outcome-actions {
   display: flex;
@@ -486,7 +487,8 @@ canvas { display: block; width: 100%; height: 100%; }
   .joystick { width: 68px; bottom: calc(var(--frame-gutter) + 10px); }
   .combat-controls { --skill-size: 50px; --attack-size: 60px; }
   .skill-button { font-size: 9px; }
-  .start-card { gap: 9px; }
+  .start-card { gap: 6px; }
+  .class-options span, .difficulty-options span { min-height: 36px; }
 }
 
 @container (max-width: 460px) {

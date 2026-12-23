@@ -585,11 +585,97 @@ const { draw } = (() => {
     line(ctx, "#767b86", [[229, 147], [240, 141], [251, 147], [240, 153], [229, 147]]);
   }
 
+  function ashenBelfry(ctx) {
+    const backdrop = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    backdrop.addColorStop(0, "#1c1920");
+    backdrop.addColorStop(0.5, "#282228");
+    backdrop.addColorStop(1, "#1a171e");
+    rect(ctx, backdrop, 0, 0, WIDTH, HEIGHT);
+
+    // Tall pointed belfry louver arches along the northern stone wall
+    for (const [x, sill] of [[64, 72], [152, 57], [240, 49], [328, 57], [416, 72]]) {
+      polygon(ctx, "#141118", [[x - 28, sill], [x - 28, sill - 30], [x, sill - 55],
+        [x + 28, sill - 30], [x + 28, sill]]);
+      const dusk = ctx.createLinearGradient(x, sill - 50, x, sill - 4);
+      dusk.addColorStop(0, "#3b2c32");
+      dusk.addColorStop(0.6, "#66403c");
+      dusk.addColorStop(1, "#8f553f");
+      polygon(ctx, dusk, [[x - 22, sill - 5], [x - 22, sill - 28], [x, sill - 48],
+        [x + 22, sill - 28], [x + 22, sill - 5]]);
+      // Slanted wooden bell louvers
+      for (let ly = sill - 34; ly <= sill - 10; ly += 6) {
+        line(ctx, "#231c22", [[x - 21, ly], [x + 21, ly]], 2.2);
+        line(ctx, "#524247", [[x - 20, ly - 1], [x + 20, ly - 1]], 0.7);
+      }
+      rect(ctx, "#3d353c", x - 31, sill - 5, 62, 5);
+      rect(ctx, "#5c5052", x - 31, sill - 5, 62, 1);
+    }
+
+    // Flanking cracked bronze bell rims and iron chains outside the arena
+    for (const [bx, by, dir] of [[24, 152, 1], [456, 152, -1]]) {
+      line(ctx, "#463d42", [[bx, 20], [bx, by - 22]], 2.5);
+      polygon(ctx, "#4e3e36", [[bx - 16, by + 16], [bx - 12, by - 12], [bx, by - 22],
+        [bx + 12, by - 12], [bx + 16, by + 16]]);
+      polygon(ctx, "#6d5848", [[bx - 13, by + 14], [bx - 9, by - 10], [bx, by - 18],
+        [bx + dir * 4, by - 10], [bx + dir * 6, by + 14]]);
+      line(ctx, "#2a201f", [[bx + dir * 2, by - 10], [bx - dir * 3, by + 2], [bx + dir * 1, by + 14]], 1.4);
+      rect(ctx, "#8c7258", bx - 16, by + 13, 32, 3);
+    }
+
+    // Stone entrance steps
+    polygon(ctx, "#362f35", [[210, 56], [213, 45], [267, 45], [272, 56]]);
+    polygon(ctx, "#362f35", [[204, 233], [279, 233], [287, 265], [196, 265]]);
+    for (const y of [242, 249, 256, 262]) rect(ctx, "#5b4f52", 208, y, 65, 1);
+
+    // High-contrast charred slate flagstones for the playable court
+    stoneFloor(ctx, { rim: "#27222a", mortar: "#332e37", edge: "#635a60", width: 48, height: 18,
+      tiles: ["#413d45", "#454049", "#48434c", "#433f47", "#4a454d"] });
+
+    // Subtle central cracked bronze bell-seal medallion
+    ctx.save();
+    ctx.translate(240, 148);
+    ctx.strokeStyle = "#6e5d52";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 52, 26, 0, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.strokeStyle = "#5c4e48";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 34, 17, 0, 0, 2 * Math.PI);
+    ctx.stroke();
+    line(ctx, "#786454", [[-14, 10], [-10, -6], [0, -13], [10, -6], [14, 10], [-14, 10]], 1.3);
+    line(ctx, "#524340", [[-30, -8], [-8, -2], [6, 5], [28, 10]], 1.1);
+    ctx.restore();
+
+    // Four perimeter iron censers
+    for (const [cx, cy] of [[106, 67], [374, 67], [78, 224], [402, 224]]) {
+      brazierBase(ctx, cx, cy);
+    }
+  }
+
+  function belfryAsh(ctx, time) {
+    for (const [cx, cy] of [[106, 67], [374, 67]]) lightBrazier(ctx, cx, cy, time);
+    // Slowly drifting pale ash motes and distant warm embers
+    for (const [x, y, phase, warm] of [
+      [48, 108, 0.4, false], [116, 86, 1.3, true], [204, 62, 2.2, false],
+      [318, 66, 3.1, false], [386, 88, 3.9, true], [434, 128, 4.7, false],
+      [84, 214, 5.4, true], [398, 216, 6.2, true]
+    ]) {
+      const drift = (time * 10 + phase * 9) % 36;
+      const alpha = Math.sin((drift / 36) * Math.PI);
+      if (alpha > 0.25) {
+        rect(ctx, warm ? (alpha > 0.7 ? "#e89254" : "#9c593e") : "#b5ada8",
+          x + Math.sin(time * 1.4 + phase) * 6, y - drift * 0.65, warm ? 1.5 : 1, 1);
+      }
+    }
+  }
+
   const themes = {
     "moss-court": { build: mossCourt, animate: mossLights },
     "flooded-cloister": { build: floodedCloister },
     "lantern-foundry": { build: lanternFoundry, animate: foundryEmbers },
-    "glass-conservatory": { build: glassConservatory }
+    "glass-conservatory": { build: glassConservatory },
+    "ashen-belfry": { build: ashenBelfry, animate: belfryAsh }
   };
 
   function buildFloor(build) {

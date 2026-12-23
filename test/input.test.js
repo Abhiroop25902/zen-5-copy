@@ -316,13 +316,15 @@ test("pinch prevention is limited to two or more touches involving active gamepl
   assert.equal(touch("touchstart", [moveZone, buttons.attack]).defaultPrevented, false);
 });
 
-test("difficulty navigation stays native and pause and controller labels follow fresh input", () => {
+test("class and difficulty navigation stays native and pause and controller labels follow fresh input", () => {
   const { input, key, pad, mode, controllerFamily } = setup();
-  const radio = { name: "difficulty" };
-  assert.equal(key("keydown", "ArrowRight", { target: radio }).defaultPrevented, false);
-  assert.equal(input.read().x, 0);
-  assert.equal(key("keydown", "Space", { target: radio }).defaultPrevented, false);
-  assert.equal(input.read().attackPressed, false);
+  for (const name of ["difficulty", "heroClass"]) {
+    const radio = { name };
+    assert.equal(key("keydown", "ArrowRight", { target: radio }).defaultPrevented, false);
+    assert.equal(input.read().x, 0);
+    assert.equal(key("keydown", "Space", { target: radio }).defaultPrevented, false);
+    assert.equal(input.read().attackPressed, false);
+  }
 
   key("keydown", "KeyP");
   assert.equal(input.read().pausePressed, true);

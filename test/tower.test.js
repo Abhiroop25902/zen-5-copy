@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { floors, enemyTypes, enemyAttacks, skills, difficulties, playerStats, floorPoints, resolveDamage, scaledEnemyHealth, arenaView } from "../src/tower.ts";
+import {
+  floors, enemyTypes, enemyAttacks, skills, classes, difficulties,
+  playerStats, floorPoints, resolveDamage, scaledEnemyHealth, arenaView
+} from "../src/tower.ts";
+import { enemySpriteTypes } from "../src/enemySprites.js";
 
-test("each of the four themes contains five valid floors ending in a phased boss", () => {
-  const themes = ["moss-court", "flooded-cloister", "lantern-foundry", "glass-conservatory"];
-  assert.equal(floors.length, 20);
+test("each of the five themes contains five valid floors ending in a phased boss", () => {
+  const themes = ["moss-court", "flooded-cloister", "lantern-foundry", "glass-conservatory", "ashen-belfry"];
+  assert.equal(floors.length, 25);
   for (const [index, floor] of floors.entries()) {
     assert.equal(floor.theme, themes[Math.floor(index / 5)]);
     assert.equal(Boolean(floor.phases), index % 5 === 4, floor.name);
@@ -27,14 +31,27 @@ test("each of the four themes contains five valid floors ending in a phased boss
     }
   }
   assert.deepEqual(floors.filter(floor => floor.phases).map(floor => floor.spawns[0].type),
-    ["gateWarden", "rootbinder", "keeper", "glassSentinel"]);
+    ["gateWarden", "rootbinder", "keeper", "glassSentinel", "ashenRegent"]);
 });
 
-test("Shield Rush and Bellbreaker share the same cooldown duration", () => {
+test("every enemy type has a dedicated sprite renderer", () => {
+  for (const type of Object.keys(enemyTypes)) {
+    assert(enemySpriteTypes.includes(type), `missing sprite renderer for ${type}`);
+  }
+});
+
+test("all active skills share the same cooldown duration and valid class mappings", () => {
   assert.equal(skills.rush.cooldown, skills.bell.cooldown);
+  assert.equal(skills.cinder.cooldown, skills.rush.cooldown);
+  assert.equal(skills.frost.cooldown, skills.bell.cooldown);
+  assert.deepEqual(classes.paladin.skills, { rush: "rush", bell: "bell" });
+  assert.deepEqual(classes.wizard.skills, { rush: "cinder", bell: "frost" });
+  assert.equal(classes.paladin.attacks.length, 5);
+  assert.equal(classes.wizard.attacks.length, 3);
+  assert.equal(classes.wizard.dashAttack.ranged, true);
 });
 
-test("every difficulty rewards speed and health while each extra clear ranks higher", () => {
+test("every difficulty rewards speed and health while each extra clear ranks higher across 25 floors", () => {
   const scores = Object.keys(difficulties).map(difficulty => {
     const fastest = floorPoints(0, 20, 100, 100, difficulty);
     const slowest = floorPoints(40, 20, 0, 100, difficulty);
@@ -45,7 +62,7 @@ test("every difficulty rewards speed and health while each extra clear ranks hig
     assert(floorPoints(10, 20, 30, 100, difficulty) < fastest);
     return fastest;
   });
-  assert.deepEqual(scores, [840, 1050, 1313]);
+  assert.deepEqual(scores, [824, 1030, 1288]);
 });
 
 test("crit damage rounds and a roll at the chance boundary is normal", () => {
@@ -53,9 +70,8 @@ test("crit damage rounds and a roll at the chance boundary is normal", () => {
   assert.deepEqual({ ...resolveDamage(9, playerStats, 0.15) }, { damage: 9, critical: false });
 });
 
-
 test("enemy health rises with difficulty and across each five-floor tier", () => {
-  for (const type of ["shade", "mender", "gateWarden"]) {
+  for (const type of ["shade", "mender", "gateWarden", "ashenRegent"]) {
     const base = enemyTypes[type].health;
     for (const difficulty of ["easy", "medium", "hard"]) {
       const hp = floor => scaledEnemyHealth(base, difficulty, floor - 1);
@@ -63,10 +79,12 @@ test("enemy health rises with difficulty and across each five-floor tier", () =>
       assert.equal(hp(6), hp(10));
       assert.equal(hp(11), hp(15));
       assert.equal(hp(16), hp(20));
-      assert(hp(1) < hp(6) && hp(6) < hp(11) && hp(11) < hp(16));
+      assert.equal(hp(21), hp(25));
+      assert(hp(1) < hp(6) && hp(6) < hp(11) && hp(11) < hp(16) && hp(16) < hp(21));
     }
     assert(scaledEnemyHealth(base, "easy", 0) < scaledEnemyHealth(base, "medium", 0));
     assert(scaledEnemyHealth(base, "medium", 0) < scaledEnemyHealth(base, "hard", 0));
   }
   assert.equal(scaledEnemyHealth(enemyTypes.gateWarden.health, "hard", 4), 244);
+  assert.equal(scaledEnemyHealth(enemyTypes.ashenRegent.health, "medium", 24), 560);
 });

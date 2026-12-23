@@ -302,7 +302,7 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
       }
       return;
     }
-    if (event.target?.name === "difficulty" && (code.startsWith("Arrow") || code === "Space")) {
+    if ((event.target?.name === "difficulty" || event.target?.name === "heroClass") && (code.startsWith("Arrow") || code === "Space")) {
       noteGestureMode(event, "keyboard");
       return;
     }

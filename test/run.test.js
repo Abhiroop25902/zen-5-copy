@@ -3,12 +3,13 @@ import test from "node:test";
 import { createGame } from "../src/game.ts";
 import * as originalTower from "../src/tower.ts";
 
-const mediumBestKey = "briar-stair-tower-v3-best-medium";
+const mediumBestKey = "briar-stair-tower-v4-best-paladin-medium";
+const twentyFloorBestKey = "briar-stair-tower-v3-best-medium";
 const fifteenFloorBestKey = "briar-stair-tower-v2-best-medium";
 const legacyBestKey = "moss-and-mace-tower-v1-best";
 
 function game({ hardSecondFloor = false, storage = new Map(), rushFixture, startsInPortrait = false,
-  autoStart = !startsInPortrait, difficulty = "medium", reducedMotion = false } = {}) {
+  autoStart = !startsInPortrait, heroClass = "paladin", difficulty = "medium", reducedMotion = false } = {}) {
   const nodes = new Map();
   const document = new EventTarget();
   const portrait = Object.assign(new EventTarget(), { matches: startsInPortrait });
@@ -36,8 +37,9 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
     return nodes.get(id);
   };
   const get = document.getElementById;
+  let selectedHeroClass = heroClass;
   let selectedDifficulty = difficulty;
-  get("start-panel").querySelector = () => ({ value: selectedDifficulty });
+  get("start-panel").querySelector = selector => ({ value: selector?.includes("heroClass") ? selectedHeroClass : selectedDifficulty });
   const picture = { enemies: [], numbers: [], rings: [], ghosts: [] };
   let timestamp = 0;
   let input = {};
@@ -72,17 +74,22 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
         get("outcome").hidden = !result;
         get("retry").hidden = view.mode === "won";
         get("score-summary").hidden = !result;
-        get("legacy-score-summary").hidden = !view.result.fifteenFloorBest && !view.result.legacyBest;
+        get("legacy-score-summary").hidden = !view.result.twentyFloorBest && !view.result.fifteenFloorBest && !view.result.legacyBest;
+        get("selected-class").value = view.heroClass;
         get("selected-difficulty").value = view.difficulty;
         get("health-value").textContent = `${view.health} / ${view.maxHealth}`;
         get("wave-label").textContent = `Floor ${view.floor} / ${view.totalFloors}`;
         get("clear-title").textContent = view.clear.title;
         get("outcome-title").textContent = view.result.title;
         get("result-score").textContent = view.result.score;
+        get("result-class").textContent = view.result.heroClass;
         get("result-difficulty").textContent = view.result.difficulty;
         get("result-best").textContent = view.result.best;
+        get("result-twenty-floor-best").textContent = view.result.twentyFloorBest;
         get("result-fifteen-floor-best").textContent = view.result.fifteenFloorBest;
         get("result-legacy-best").textContent = view.result.legacyBest;
+        get("rush-label").textContent = view.skills.rush.label;
+        get("bell-label").textContent = view.skills.bell.label;
         get("boss-hud").hidden = !view.boss;
         get("boss-charge").hidden = view.boss?.charge == null;
         get("boss-health").value = view.boss?.health ?? 0;
@@ -143,46 +150,49 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
   if (autoStart) click("start-game");
   engine.render();
   return { step, tick, click, get, storage, sounds, rotate, document, picture,
+    selectClass(value) { selectedHeroClass = value; handlers.selectClass(value); },
     select(value) { selectedDifficulty = value; handlers.selectDifficulty(value); }
   };
 }
 
 test("the tower waits for Continue, reveals score only on victory and keeps the best on replay", () => {
-  const storage = new Map([[legacyBestKey, "11000"], [fifteenFloorBestKey, "16050"]]);
+  const storage = new Map([[legacyBestKey, "11000"], [fifteenFloorBestKey, "16050"], [twentyFloorBestKey, "21000"]]);
   const { tick, step, click, get, picture } = game({ storage });
-  const themes = ["moss-court", "flooded-cloister", "lantern-foundry", "glass-conservatory"];
-  for (let floor = 1; floor <= 20; floor++) {
-    assert.equal(get("wave-label").textContent, `Floor ${floor} / 20`);
+  const themes = ["moss-court", "flooded-cloister", "lantern-foundry", "glass-conservatory", "ashen-belfry"];
+  for (let floor = 1; floor <= 25; floor++) {
+    assert.equal(get("wave-label").textContent, `Floor ${floor} / 25`);
     assert.equal(get("outcome").hidden, true);
-    if (floor === 15) step({ rushPressed: true });
-    if (floor === 16) assert.equal(get("rush-status").textContent, "Ready");
+    if (floor === 20) step({ rushPressed: true });
+    if (floor === 21) assert.equal(get("rush-status").textContent, "Ready");
     tick(0.65, { attackHeld: true });
     assert.equal(picture.theme, themes[Math.floor((floor - 1) / 5)]);
-    if (floor === 20) break;
-    if (floor === 15) assert.notEqual(get("rush-status").textContent, "Ready");
+    if (floor === 25) break;
+    if (floor === 20) assert.notEqual(get("rush-status").textContent, "Ready");
     assert.equal(get("clear-panel").hidden, false);
     assert.equal(get("clear-title").textContent, `Floor ${floor} cleared`);
     assert.equal(get("result-score").textContent, "");
     tick(2);
-    assert.equal(get("wave-label").textContent, `Floor ${floor} / 20`);
+    assert.equal(get("wave-label").textContent, `Floor ${floor} / 25`);
     click("continue-floor");
     click("continue-floor");
   }
   assert.equal(get("outcome-title").textContent, "Tower cleared");
-  assert.equal(Number(get("result-score").textContent.replaceAll(",", "")), 21000);
-  assert.equal(get("result-best").textContent, "21,000");
-  assert.equal(storage.get(mediumBestKey), "21000");
+  assert.equal(Number(get("result-score").textContent.replaceAll(",", "")), 25750);
+  assert.equal(get("result-best").textContent, "25,750");
+  assert.equal(storage.get(mediumBestKey), "25750");
   assert.equal(get("legacy-score-summary").hidden, false);
-  assert.equal(get("result-legacy-best").textContent, "11,000");
+  assert.equal(get("result-twenty-floor-best").textContent, "21,000");
   assert.equal(get("result-fifteen-floor-best").textContent, "16,050");
+  assert.equal(get("result-legacy-best").textContent, "11,000");
   click("replay");
   assert.equal(get("start-panel").hidden, false);
   click("start-game");
-  assert.equal(get("wave-label").textContent, "Floor 1 / 20");
+  assert.equal(get("wave-label").textContent, "Floor 1 / 25");
   assert.equal(get("outcome").hidden, true);
   assert.equal(storage.get(legacyBestKey), "11000");
   assert.equal(storage.get(fifteenFloorBestKey), "16050");
-  assert.equal(storage.get(mediumBestKey), "21000");
+  assert.equal(storage.get(twentyFloorBestKey), "21000");
+  assert.equal(storage.get(mediumBestKey), "25750");
 });
 
 test("retry keeps difficulty and Reset waits for Start with the selected difficulty", () => {
@@ -192,15 +202,15 @@ test("retry keeps difficulty and Reset waits for Start with the selected difficu
   click("continue-floor");
   tick(9, { attackHeld: true });
   assert.equal(get("outcome-title").textContent, "The Paladin fell");
-  assert.equal(storage.get(mediumBestKey), "1050");
+  assert.equal(storage.get(mediumBestKey), "1030");
   click("retry");
-  assert.equal(get("wave-label").textContent, "Floor 2 / 20");
+  assert.equal(get("wave-label").textContent, "Floor 2 / 25");
   assert.equal(get("health-value").textContent, "12 / 12");
   tick(9, { attackHeld: true });
   assert.equal(get("score-summary").hidden, false);
   assert.equal(get("result-difficulty").textContent, "Medium");
   assert.equal(get("result-fifteen-floor-best").textContent, "15,000");
-  assert.equal(storage.get(mediumBestKey), "1050");
+  assert.equal(storage.get(mediumBestKey), "1030");
   click("replay");
   assert.equal(get("start-panel").hidden, false);
   assert.equal(get("selected-difficulty").value, "medium");
@@ -210,15 +220,15 @@ test("retry keeps difficulty and Reset waits for Start with the selected difficu
   assert.equal(picture.player.x, position);
   assert.equal(get("start-panel").hidden, false);
   click("start-game");
-  assert.equal(get("wave-label").textContent, "Floor 1 / 20");
+  assert.equal(get("wave-label").textContent, "Floor 1 / 25");
   assert.equal(get("health-value").textContent, "12 / 12");
   tick(0.65, { attackHeld: true });
   click("continue-floor");
   tick(9, { attackHeld: true });
   assert.equal(get("result-difficulty").textContent, "Hard");
   assert.equal(get("result-fifteen-floor-best").textContent, "17,000");
-  assert.equal(storage.get("briar-stair-tower-v3-best-hard"), "1313");
-  assert.equal(storage.get(mediumBestKey), "1050");
+  assert.equal(storage.get("briar-stair-tower-v4-best-paladin-hard"), "1288");
+  assert.equal(storage.get(mediumBestKey), "1030");
   assert.equal(storage.get(fifteenFloorBestKey), "15000");
 });
 
@@ -355,12 +365,12 @@ test("portrait pauses cooldowns and floor score time and restores the clear scre
   click("continue-floor");
   tick(0.1, { confirmPressed: true });
   rotate(false);
-  assert.equal(get("wave-label").textContent, "Floor 1 / 20");
+  assert.equal(get("wave-label").textContent, "Floor 1 / 25");
   assert.equal(document.activeElement, get("continue-floor"));
   click("continue-floor");
   tick(9, { attackHeld: true });
   assert.equal(get("outcome-title").textContent, "The Paladin fell");
-  assert.equal(storage.get(mediumBestKey), "1050");
+  assert.equal(storage.get(mediumBestKey), "1030");
 });
 
 test("Continue readies both skills and scored retry banks each floor only once", () => {
@@ -378,8 +388,8 @@ test("Continue readies both skills and scored retry banks each floor only once",
   combat.tick(3, { x: 0.01 });
   assert.equal(combat.get("outcome-title").textContent, "The Paladin fell");
   assert.equal(combat.get("result-difficulty").textContent, "Hard");
-  const key = "briar-stair-tower-v3-best-hard";
-  assert.equal(combat.storage.get(key), "1313");
+  const key = "briar-stair-tower-v4-best-paladin-hard";
+  assert.equal(combat.storage.get(key), "1288");
   assert.equal(combat.storage.has(mediumBestKey), false);
 
   combat.click("retry");
@@ -392,8 +402,8 @@ test("Continue readies both skills and scored retry banks each floor only once",
   combat.click("continue-floor");
   assert.equal(combat.get("bell-status").textContent, "Ready");
   combat.tick(3, { x: 0.01 });
-  assert.equal(combat.get("result-score").textContent, "2,626");
-  assert.equal(combat.storage.get(key), "2626");
+  assert.equal(combat.get("result-score").textContent, "2,576");
+  assert.equal(combat.storage.get(key), "2576");
 });
 
 test("Start and manual Pause separate menu selection from the live fight", () => {
@@ -739,7 +749,7 @@ test("a boss on floor six uses the next tier's health scale", () => {
     assert.equal(combat.get("clear-panel").hidden, false);
     combat.click("continue-floor");
   }
-  assert.equal(combat.get("wave-label").textContent, "Floor 6 / 20");
+  assert.equal(combat.get("wave-label").textContent, "Floor 6 / 25");
   assert.equal(combat.get("boss-health").max, 143);
 });
 
@@ -1162,4 +1172,462 @@ test("close-range melee overlap and soft forward-arc targeting hit adjacent and 
   diagWalk.step({ x: Math.SQRT1_2, y: -Math.SQRT1_2 });
   diagWalk.step({ x: Math.SQRT1_2, y: -Math.SQRT1_2, attackHeld: true });
   assert.ok(Math.abs(diagWalk.picture.player.attack.angle + Math.PI / 4) < 0.05);
+});
+
+test("Wizard selection updates stats, HUD labels, separate v4 best scores, and hides Paladin legacy records", () => {
+  const storage = new Map([
+    [legacyBestKey, "11000"],
+    [fifteenFloorBestKey, "16050"],
+    [twentyFloorBestKey, "21000"],
+    [mediumBestKey, "25750"]
+  ]);
+  const combat = game({ autoStart: false, storage, hardSecondFloor: true });
+  assert.equal(combat.get("selected-class").value, "paladin");
+  assert.equal(combat.get("rush-label").textContent, "Shield Rush");
+  assert.equal(combat.get("bell-label").textContent, "Bellbreaker");
+
+  combat.selectClass("wizard");
+  assert.equal(combat.get("selected-class").value, "wizard");
+  assert.equal(combat.get("health-value").textContent, "11 / 11");
+  assert.equal(combat.get("rush-label").textContent, "Cinder Thread");
+  assert.equal(combat.get("bell-label").textContent, "Frost Seal");
+
+  combat.click("start-game");
+  combat.step();
+  // Hard second floor fixture sets base maxHealth = 12, so Wizard (0.9) has 11 HP.
+  assert.equal(combat.get("health-value").textContent, "11 / 11");
+  assert.equal(combat.picture.player.heroClass, "wizard");
+
+  // Clear Floor 1 and fall on Floor 2.
+  combat.tick(0.5, { attackHeld: true });
+  assert.equal(combat.get("clear-panel").hidden, false);
+  combat.click("continue-floor");
+  combat.tick(9, { x: 0.01 });
+  assert.equal(combat.get("outcome-title").textContent, "The Wizard fell");
+  assert.equal(combat.get("result-class").textContent, "Wizard");
+  assert.equal(combat.get("result-difficulty").textContent, "Medium");
+  assert.equal(combat.storage.get("briar-stair-tower-v4-best-wizard-medium"), "1030");
+  assert.equal(combat.storage.get(mediumBestKey), "25750", "Paladin best stays separate");
+  // Legacy Paladin records must be hidden on Wizard result screens.
+  assert.equal(combat.get("legacy-score-summary").hidden, true);
+  assert.equal(combat.get("result-twenty-floor-best").textContent, "");
+  assert.equal(combat.get("result-fifteen-floor-best").textContent, "");
+  assert.equal(combat.get("result-legacy-best").textContent, "");
+
+  // Retry restores Wizard floor entry; Reset returns to title keeping Wizard selected.
+  combat.click("retry");
+  assert.equal(combat.get("wave-label").textContent, "Floor 2 / 25");
+  assert.equal(combat.get("health-value").textContent, "11 / 11");
+  assert.equal(combat.picture.player.heroClass, "wizard");
+
+  combat.click("reset");
+  assert.equal(combat.get("start-panel").hidden, false);
+  assert.equal(combat.get("selected-class").value, "wizard");
+
+  // Standard Wizard health is 90 / 90 and Wizard runs faster than Paladin.
+  const paladinWalk = game({ heroClass: "paladin", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 380, y: 158 }];
+  } });
+  const wizardWalk = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 380, y: 158 }];
+  } });
+  assert.equal(wizardWalk.get("health-value").textContent, "90 / 90");
+  paladinWalk.tick(0.5, { x: 1 });
+  wizardWalk.tick(0.5, { x: 1 });
+  assert.ok(wizardWalk.picture.player.x > paladinWalk.picture.player.x + 2, "Wizard moves faster than Paladin");
+});
+
+test("Wizard basic 3-hit ranged combo hits distant targets in order and staggers charging bosses", () => {
+  const combat = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 300, y: 158 },
+      { type: "target", x: 345, y: 158 }
+    ];
+  } });
+  const seen = [];
+  for (let frame = 0; frame < 75; frame++) {
+    combat.step({ attackHeld: true });
+    for (const num of combat.picture.numbers) if (!seen.includes(num)) seen.push(num);
+  }
+  assert.deepEqual(seen, ["8", "9", "15"], "3-hit ranged combo deals 8, 9, 15");
+  assert.ok(combat.sounds.includes("bolt"));
+  assert.ok(combat.sounds.includes("boltImpact"));
+  // Non-piercing basic bolts hit the front enemy without hitting the second one behind it.
+  assert.equal(combat.picture.enemies[1].x, 345);
+
+  // Two basic bolts interrupt a boss heavy charge from range.
+  const bossFight = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].phases = [{ moves: ["keeperCharge"] }];
+    arena.floors[0].spawns = [{ type: "keeper", x: 315, y: 158 }];
+    arena.enemyTypes.keeper.speed = 0;
+  } });
+  bossFight.step({ x: 0.01 });
+  bossFight.tick(0.65);
+  assert.equal(bossFight.get("boss-charge").hidden, false);
+  bossFight.tick(0.85, { attackHeld: true });
+  assert.equal(bossFight.get("boss-charge").hidden, true);
+  assert.equal(bossFight.get("boss-status").textContent, "Staggered");
+});
+
+test("Wizard Dodge has grounded pose/afterimage parity and queues a directional Dash-Attack bolt on landing", () => {
+  // Dodge afterimages carry heroClass: "wizard", respect reduced motion, and fire dashBolt on fresh Attack press.
+  for (const timing of ["start", "mid"]) {
+    const combat = game({ heroClass: "wizard", rushFixture(arena) {
+      arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+      arena.enemyAttacks.bite.setup = 0;
+      arena.floors[0].spawns = [{ type: "target", x: 340, y: 158 }];
+    } });
+    combat.step({ x: 1 });
+    if (timing === "start") {
+      combat.step({ dodgePressed: true, attackPressed: true, attackHeld: true });
+    } else {
+      combat.step({ dodgePressed: true });
+      combat.tick(0.08);
+      assert.ok(combat.picture.ghosts.length >= 2);
+      assert.ok(combat.picture.ghosts.every(ghost => ghost.heroClass === "wizard"));
+      combat.step({ attackPressed: true });
+    }
+    assert.equal(combat.picture.player.attack, null, `${timing}: no cast during protected Dodge`);
+    combat.tick(0.55);
+    assert.ok(combat.sounds.includes("dashBolt"), `${timing}: plays dashBolt`);
+    assert.ok(combat.picture.numbers.includes("11"), `${timing}: dash bolt hits distant foe for 11`);
+  }
+
+  // Holding Attack without a fresh press does NOT fire Dash-Attack bolt.
+  const heldOnly = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 340, y: 158 }];
+  } });
+  heldOnly.step({ x: 1 });
+  heldOnly.step({ dodgePressed: true, attackHeld: true });
+  heldOnly.tick(0.45);
+  assert.equal(heldOnly.sounds.includes("dashBolt"), false);
+
+  // Reduced motion suppresses Wizard Dodge afterimages.
+  const reduced = game({ heroClass: "wizard", reducedMotion: true, rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 340, y: 158 }];
+  } });
+  reduced.step({ dodgePressed: true, x: 1 });
+  reduced.tick(0.08);
+  assert.equal(reduced.picture.ghosts.length, 0);
+
+  // Mid-cast Dodge cancels basic Wizard cast immediately and buffers across Frost Seal.
+  const cancelCase = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 340, y: 158 }];
+  } });
+  cancelCase.step({ attackHeld: true });
+  assert.ok(cancelCase.picture.player.attack);
+  cancelCase.step({ dodgePressed: true, dodgeDirection: { x: 0, y: -1 } });
+  assert.equal(cancelCase.picture.player.attack, null);
+  assert.ok(cancelCase.picture.player.dodge);
+
+  const frostBuffer = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 245, y: 158 }];
+  } });
+  frostBuffer.step({ bellPressed: true });
+  frostBuffer.tick(0.36);
+  assert.equal(frostBuffer.picture.player.attack?.skillId, "frost");
+  frostBuffer.step({ dodgePressed: true, dodgeDirection: { x: 0, y: 1 } });
+  assert.equal(frostBuffer.picture.player.attack?.skillId, "frost", "Frost Seal is not canceled");
+  frostBuffer.tick(0.16);
+  assert.ok(frostBuffer.sounds.includes("frost"));
+  assert.ok(frostBuffer.sounds.includes("dodge"));
+});
+
+test("Cinder Thread aims a narrow corridor, pierces lined-up foes with 3 staggered bolts, interrupts bosses, and has no Rush invincibility", () => {
+  // Aiming preview and touch independent aiming while walking east.
+  const combat = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 265, y: 158 },
+      { type: "target", x: 325, y: 158 },
+      { type: "target", x: 265, y: 185 }
+    ];
+  } });
+  combat.step({ rushPressed: true, rushHeld: true, rushReleased: false });
+  assert.equal(combat.picture.rushLane.width, 2 * originalTower.skills.cinder.halfWidth);
+  combat.step({ rushReleased: true });
+
+  let hits = 0;
+  for (let frame = 0; frame < 50; frame++) {
+    const before = combat.sounds.filter(s => s === "boltImpact").length;
+    combat.step();
+    const after = combat.sounds.filter(s => s === "boltImpact").length;
+    if (after > before) hits += after - before;
+  }
+  assert.equal(combat.sounds.filter(s => s === "cinder").length, 3, "3 staggered ember bolts fired");
+  // Both lined-up targets are hit 3 times (each bolt pierces both, 6 hits total), while off-lane foe is untouched.
+  assert.equal(hits, 6);
+  assert.equal(combat.picture.enemies[2].x, 265);
+  assert.notEqual(combat.get("rush-status").textContent, "Ready");
+
+  // Boss heavy-charge interrupt: 2 of the 3 Cinder Thread bolts stagger a charging boss.
+  const bossInterrupt = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].phases = [{ moves: ["keeperCharge"] }];
+    arena.floors[0].spawns = [{ type: "keeper", x: 320, y: 158 }];
+    arena.enemyTypes.keeper.speed = 0;
+  } });
+  bossInterrupt.step({ x: 0.01 });
+  bossInterrupt.tick(0.65);
+  assert.equal(bossInterrupt.get("boss-charge").hidden, false);
+  bossInterrupt.step({ rushPressed: true });
+  bossInterrupt.tick(0.55);
+  assert.equal(bossInterrupt.get("boss-charge").hidden, true);
+  assert.equal(bossInterrupt.get("boss-status").textContent, "Staggered");
+
+  // Cinder Thread does NOT grant Shield Rush invincibility.
+  const vulnerable = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyAttacks.hex.radius = 72;
+    arena.enemyTypes.caster = { health: 999, speed: 0, attacks: ["hex"] };
+    arena.floors[0].spawns = [{ type: "caster", x: 264, y: 158 }];
+  } });
+  vulnerable.step({ x: 0.01 });
+  for (let frame = 0; frame < 60 && !vulnerable.sounds.includes("lungeTell"); frame++) vulnerable.step();
+  for (let frame = 0; frame < 55; frame++) vulnerable.step();
+  vulnerable.step({ rushPressed: true });
+  for (let frame = 0; frame < 10 && !vulnerable.sounds.includes("hex"); frame++) vulnerable.step();
+  assert.ok(vulnerable.sounds.includes("hex"));
+  assert.equal(vulnerable.get("health-value").textContent, "73 / 90", "Wizard takes full hex damage during Cinder Thread");
+});
+
+test("Frost Seal slows ordinary enemies only while bosses remain slow-immune and take full damage and stagger", () => {
+  // Ordinary enemy: damaged, marked slowed, and visibly walks slower than an unslowed twin.
+  const makeWalkComparison = useFrost => {
+    const combat = game({ heroClass: "wizard", rushFixture(arena) {
+      arena.enemyTypes.walker = { health: 999, speed: 60, attacks: ["bite"] };
+      arena.enemyAttacks.bite.setup = 0;
+      arena.floors[0].spawns = [{ type: "walker", x: 260, y: 158 }];
+    } });
+    if (useFrost) combat.step({ bellPressed: true });
+    else combat.step({ x: 0.01 });
+    combat.tick(0.45);
+    const startX = combat.picture.enemies[0].x;
+    const slowedDuring = combat.picture.enemies[0].slowed;
+    combat.tick(0.8);
+    const moved = Math.abs(combat.picture.enemies[0].x - startX);
+    combat.tick(2.6);
+    const slowedAfter = combat.picture.enemies[0].slowed;
+    return { combat, moved, slowedDuring, slowedAfter };
+  };
+  const normal = makeWalkComparison(false);
+  const frosted = makeWalkComparison(true);
+  assert.ok(frosted.combat.sounds.includes("frost"));
+  assert.equal(frosted.slowedDuring, true, "ordinary enemy is visibly slowed");
+  assert.ok(frosted.moved < normal.moved * 0.65, `expected slowed movement (${frosted.moved}) < unslowed (${normal.moved})`);
+  assert.equal(frosted.slowedAfter, false, "Frost Seal slow expires after duration");
+
+  // Boss: slow-immune (slowed: false), takes full damage, and heavy charge is immediately staggered.
+  const bossCase = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].phases = [{ moves: ["rootBurst"] }];
+    arena.floors[0].spawns = [{ type: "rootbinder", x: 255, y: 158 }];
+    arena.enemyTypes.rootbinder.speed = 0;
+  } });
+  bossCase.step({ x: 0.01 });
+  bossCase.tick(0.65);
+  assert.equal(bossCase.get("boss-charge").hidden, false);
+  const hpBefore = bossCase.get("boss-health").value;
+  bossCase.step({ bellPressed: true });
+  bossCase.tick(0.35);
+  assert.equal(bossCase.picture.enemies[0].slowed, false, "boss is slow-immune");
+  assert.equal(bossCase.get("boss-health").value, hpBefore - originalTower.skills.frost.damage);
+  assert.equal(bossCase.get("boss-charge").hidden, true);
+  assert.equal(bossCase.get("boss-status").textContent, "Staggered");
+});
+
+test("Floor 25 Ashen Regent uses the ashen-belfry arena, summons Tier-5 retinue in phase 2, and wins on defeat", () => {
+  const combat = game({ heroClass: "wizard", rushFixture(arena) {
+    // Keep Floors 1-24 quick dummies, and restore the real Floor 25 Ashen Regent encounter with low HP for test speed.
+    arena.floors[24] = structuredClone(originalTower.floors[24]);
+    arena.enemyTypes.ashenRegent.health = 100;
+    arena.enemyTypes.ashenRegent.speed = 0;
+    arena.enemyTypes.belfryLancer.speed = 0;
+    arena.enemyTypes.mender.speed = 0;
+  } });
+  for (let floor = 0; floor < 24; floor++) {
+    combat.tick(0.55, { attackHeld: true });
+    combat.click("continue-floor");
+  }
+  combat.step();
+  assert.equal(combat.get("wave-label").textContent, "Floor 25 / 25");
+  assert.equal(combat.picture.theme, "ashen-belfry");
+  assert.equal(combat.get("boss-hud").hidden, false);
+  assert.equal(combat.picture.enemies[0].type, "ashenRegent");
+
+  // Push Ashen Regent below 66% threshold to enter phase 2 and summon mender + belfryLancer.
+  for (let i = 0; i < 6 && combat.picture.enemies[0].bossPhase === 0; i++) {
+    combat.tick(0.45, { attackHeld: true });
+  }
+  assert.ok(combat.picture.enemies.find(e => e.type === "ashenRegent").bossPhase >= 1);
+  assert.ok(combat.picture.enemies.some(e => e.type === "mender"));
+  assert.ok(combat.picture.enemies.some(e => e.type === "belfryLancer"));
+
+  // Finish off Ashen Regent and wait for summons to retreat -> Tower cleared!
+  for (let frame = 0; frame < 400 && combat.get("outcome").hidden; frame++) {
+    combat.step({ attackHeld: true });
+  }
+  assert.equal(combat.get("outcome-title").textContent, "Tower cleared");
+  assert.equal(combat.get("result-class").textContent, "Wizard");
+});
+
+test("Cinder Thread touch aim stays independent of movement, cancellation prevents firing, and Frost Seal radius matches its ring", () => {
+  const { reach, damage } = originalTower.skills.frost;
+  const groundY = 0.78;
+  const boundary = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 211 + reach - 0.1, y: 158 },
+      { type: "target", x: 211 - reach - 0.1, y: 158 },
+      { type: "target", x: 211, y: 158 + (reach - 0.1) * groundY },
+      { type: "target", x: 211, y: 158 - (reach + 0.1) * groundY }
+    ];
+  } });
+  const ring = { x: 211, y: 158, rx: reach, ry: reach * groundY };
+  boundary.step({ bellPressed: true });
+  boundary.tick(0.15);
+  assert.deepEqual(boundary.picture.rings, [ring]);
+  boundary.tick(0.20);
+  assert.deepEqual(boundary.picture.numbers, [String(damage), String(damage)]);
+
+  // Touch-drag aiming Cinder Thread north while walking east hits the northern target only.
+  const aim = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 227, y: 105 },
+      { type: "target", x: 300, y: 158 }
+    ];
+  } });
+  const rushAim = { x: 0, y: -1 };
+  aim.step({ x: 1, rushPressed: true, rushHeld: true, rushReleased: false, rushAim });
+  aim.tick(0.15, { x: 1, rushHeld: true, rushAim });
+  assert.ok(aim.picture.player.x > 220, "Wizard keeps moving east while aiming north");
+  aim.step({ x: 1, rushReleased: true, rushAim });
+  aim.tick(0.55);
+  assert.equal(aim.sounds.filter(s => s === "cinder").length, 3);
+  assert.ok(aim.picture.enemies[0].y < 105, "northern target was pushed by Cinder Thread");
+  assert.equal(aim.picture.enemies[1].x, 300, "eastward target was untouched");
+
+  // Pausing or rotating cancels held Cinder Thread without firing on resume.
+  for (const action of ["pause", "rotate"]) {
+    const canceled = game({ heroClass: "wizard", rushFixture(arena) {
+      arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+      arena.enemyAttacks.bite.setup = 0;
+      arena.floors[0].spawns = [{ type: "target", x: 320, y: 158 }];
+    } });
+    canceled.step({ rushPressed: true, rushHeld: true, rushReleased: false, rushAim });
+    if (action === "pause") { canceled.click("pause"); canceled.click("resume"); }
+    else { canceled.rotate(true); canceled.rotate(false); }
+    canceled.step({ rushReleased: true, rushAim });
+    canceled.tick(0.4);
+    assert.equal(canceled.sounds.filter(s => s === "cinder").length, 0, action);
+    assert.equal(canceled.get("rush-status").textContent, "Ready", action);
+  }
+});
+
+test("point-blank wall-pinned foes are hit by Wizard bolts and Tier-5 enemies execute their attacks", () => {
+  // Wall-pinned enemy right at the eastern boundary is hit by Wizard's basic bolt.
+  const wallBolt = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 429, y: 158 }];
+  } });
+  wallBolt.tick(2.2, { x: 1 });
+  wallBolt.step({ attackHeld: true });
+  wallBolt.tick(0.25, { attackHeld: true });
+  assert.ok(wallBolt.picture.numbers.includes("8"), "point-blank wall-pinned enemy takes Wizard bolt damage");
+
+  // Ash Caster deploys ashHex hazard and Belfry Lancer executes lanceThrust.
+  const tier5 = game({ heroClass: "paladin", rushFixture(arena) {
+    arena.floors[0].spawns = [
+      { type: "ashCaster", x: 310, y: 158 },
+      { type: "belfryLancer", x: 280, y: 158 }
+    ];
+  } });
+  tier5.step({ x: 0.01 });
+  tier5.tick(2.4);
+  assert.ok(tier5.sounds.includes("hex") || tier5.sounds.includes("rush"), "Tier-5 enemies fire ashHex/lanceThrust");
+});
+
+test("title class preview syncs HUD health, Wizard bolts ignore foes behind and push along flight vector, and dead boss projectiles clear", () => {
+  // Title screen class switching keeps health <= maxHealth (no 100 / 90 overflow).
+  const titleCheck = game({ autoStart: false });
+  assert.equal(titleCheck.get("health-value").textContent, "100 / 100");
+  titleCheck.selectClass("wizard");
+  assert.equal(titleCheck.get("health-value").textContent, "90 / 90");
+  titleCheck.selectClass("paladin");
+  assert.equal(titleCheck.get("health-value").textContent, "100 / 100");
+
+  // Wizard bolts fired East do not hit an enemy standing directly behind (even combo hit 3 at separation boundary 14px).
+  const behind = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 197.2, y: 158 },
+      { type: "target", x: 270, y: 158 }
+    ];
+  } });
+  behind.tick(0.95, { attackHeld: true });
+  assert.ok(behind.picture.enemies[0].x <= 197.21, "enemy behind Wizard is never knocked forward by East bolts");
+  assert.ok(behind.picture.enemies[1].x > 270, "forward target still receives the East combo bolts");
+
+  // Wizard ranged knockback stays strictly along the bolt's flight vector and does not grow with distance.
+  const measurePush = distance => {
+    const combat = game({ heroClass: "wizard", rushFixture(arena) {
+      arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+      arena.enemyAttacks.bite.setup = 0;
+      arena.floors[0].spawns = [{ type: "target", x: 211 + distance, y: 158 }];
+    } });
+    combat.tick(0.72, { attackHeld: true });
+    combat.tick(1.0, { y: 1 });
+    return {
+      dx: combat.picture.enemies[0].x - (211 + distance),
+      dy: combat.picture.enemies[0].y - 158
+    };
+  };
+  const nearPush = measurePush(55);
+  const farPush = measurePush(154);
+  assert.ok(Math.abs(nearPush.dx - farPush.dx) < 0.25, `ranged push should not scale with distance: near=${nearPush.dx}, far=${farPush.dx}`);
+  assert.ok(Math.abs(farPush.dy) < 0.01, `strafing after firing must not drift knockback off-axis, got dy=${farPush.dy}`);
+
+  // When a boss dies with summons retreating, the dead boss's own in-flight projectiles clear immediately.
+  const deadBossShot = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.playerStats.maxHealth = 15;
+    arena.floors[0] = structuredClone(originalTower.floors[24]);
+    arena.enemyTypes.ashenRegent.health = 12;
+    arena.enemyTypes.ashenRegent.speed = 0;
+    delete arena.enemyTypes.ashenRegent.frontalArmor;
+    arena.enemyTypes.belfryLancer.speed = 0;
+    arena.enemyAttacks.lanceThrust.setup = 0;
+    arena.enemyAttacks.quickLunge.setup = 0;
+    arena.floors[0].phases = [
+      { damageTaken: 1, moves: ["ashenVolley"] },
+      { threshold: 0.8, damageTaken: 1, moves: ["ashenVolley"], summons: [{ type: "belfryLancer", x: 350, y: 180 }] }
+    ];
+    arena.floors[0].spawns = [{ type: "ashenRegent", x: 310, y: 158 }];
+  } });
+  // Hit once to drop below 80% (spawns belfryLancer summon, leaves boss at 4 HP -> 1 bolt from death).
+  deadBossShot.step({ attackPressed: true, attackHeld: true });
+  for (let frame = 0; frame < 180 && !deadBossShot.sounds.includes("spit"); frame++) deadBossShot.step();
+  assert.ok(deadBossShot.sounds.includes("spit"), "boss fired ashenVolley");
+  assert.equal(deadBossShot.get("health-value").textContent, "14 / 14");
+  // Kill boss while its volley is mid-flight (~0.44s bolt vs ~0.66s volley) and summon retreats.
+  deadBossShot.step({ attackPressed: true, attackHeld: true });
+  deadBossShot.tick(1.2);
+  assert.equal(deadBossShot.get("health-value").textContent, "14 / 14", "dead boss volley cannot harm player during summon retreat");
+  assert.equal(deadBossShot.get("clear-panel").hidden, false);
 });

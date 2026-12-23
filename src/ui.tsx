@@ -1,12 +1,13 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { floors, skills } from "./tower.ts";
-import type { Difficulty } from "./tower.ts";
+import { classes, floors, skills } from "./tower.ts";
+import type { Difficulty, HeroClass } from "./tower.ts";
 
 export type GameMode = "title" | "play" | "paused" | "clear" | "won" | "lost";
 export interface UIView {
   mode: GameMode;
+  heroClass: HeroClass;
   difficulty: Difficulty;
   portrait: boolean;
   health: number;
@@ -16,6 +17,7 @@ export interface UIView {
   enemies: number;
   bossFloor: boolean;
   boss: null | { name: string; health: number; maxHealth: number; status: string; charge: number | null; thresholds: number[] };
+  skills: { rush: { label: string }; bell: { label: string } };
   cooldowns: { rush: { remaining: number; total: number }; bell: { remaining: number; total: number } };
   hints: { move: string; attack: string; rush: string; bell: string; spokenAttack?: string; spokenRush?: string; spokenBell?: string; keyboard: boolean };
   notice: string;
@@ -24,11 +26,12 @@ export interface UIView {
   fullscreenAvailable: boolean;
   fullscreenActive: boolean;
   clear: { title: string; copy: string };
-  result: { title: string; copy: string; difficulty: string; score: string; best: string;
-    fifteenFloorBest: string; legacyBest: string; retry: string; replay: string };
+  result: { title: string; copy: string; heroClass: string; difficulty: string; score: string; best: string;
+    twentyFloorBest: string; fifteenFloorBest: string; legacyBest: string; retry: string; replay: string };
 }
 export interface UIHandlers {
   start(): void;
+  selectClass(heroClass: HeroClass): void;
   selectDifficulty(difficulty: Difficulty): void;
   pause(): void;
   resume(): void;
@@ -41,13 +44,15 @@ export interface UIHandlers {
   fullscreen(): void;
 }
 export const initialView: UIView = {
-  mode: "title", difficulty: "medium", portrait: false,
+  mode: "title", heroClass: "paladin", difficulty: "medium", portrait: false,
   health: 100, maxHealth: 100, floor: 1, totalFloors: floors.length, enemies: 0, bossFloor: false, boss: null,
+  skills: { rush: { label: skills.rush.label }, bell: { label: skills.bell.label } },
   cooldowns: { rush: { remaining: 0, total: skills.rush.cooldown }, bell: { remaining: 0, total: skills.bell.cooldown } },
   hints: { move: "Move with WASD or the arrow keys.", attack: "J / Space", rush: "Q", bell: "E", keyboard: true },
   notice: "", soundEnabled: true, audioUnlock: false, fullscreenAvailable: false, fullscreenActive: false,
   clear: { title: "", copy: "" },
-  result: { title: "", copy: "", difficulty: "", score: "", best: "", fifteenFloorBest: "", legacyBest: "",
+  result: { title: "", copy: "", heroClass: "", difficulty: "", score: "", best: "",
+    twentyFloorBest: "", fifteenFloorBest: "", legacyBest: "",
     retry: "Retry current floor", replay: "Play Again" }
 };
 
@@ -55,10 +60,13 @@ function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
   const playing = view.mode === "play";
   const resultVisible = view.mode === "won" || view.mode === "lost";
   const hints = view.hints;
+  const classLabel = classes[view.heroClass]?.label ?? "Paladin";
+  const rushName = view.skills.rush.label;
+  const bellName = view.skills.bell.label;
   const actionLabel = (name: string, binding: string, spoken?: string) => binding ? `${name} (${spoken || binding})` : name;
   const attackLabel = actionLabel("Attack", hints.attack, hints.spokenAttack);
-  const rushLabel = actionLabel("Shield Rush", hints.rush, hints.spokenRush);
-  const bellLabel = actionLabel("Bellbreaker", hints.bell, hints.spokenBell);
+  const rushLabel = actionLabel(rushName, hints.rush, hints.spokenRush);
+  const bellLabel = actionLabel(bellName, hints.bell, hints.spokenBell);
   const cooldown = (skill: "rush" | "bell") => {
     const { remaining, total } = view.cooldowns[skill];
     return { text: remaining > 0 ? `${Math.ceil(remaining)}s` : "Ready", progress: total > 0 ? remaining / total : 0, active: remaining > 0 };
@@ -67,6 +75,7 @@ function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
   const bell = cooldown("bell");
   const style = (progress: number) => ({ "--cooldown-progress": progress } as React.CSSProperties);
   const boss = view.boss;
+  const hasLegacy = Boolean(view.result.twentyFloorBest || view.result.fifteenFloorBest || view.result.legacyBest);
   return <main className="playfield" id="playfield" aria-label="The Briar Stair tower">
     <div className="screen" id="screen" data-mode={view.mode} hidden={view.portrait}>
       <canvas id="arena" width="960" height="540" tabIndex={playing ? 0 : -1} aria-label={`The Briar Stair arena. ${hints.move} ${attackLabel}. ${rushLabel}. ${bellLabel}.`}>This game uses Canvas 2D.</canvas>
@@ -76,8 +85,8 @@ function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
       <div className="hud">
         <div className="health">
           <div className="health-title"><span>Health</span><span id="health-value">{view.health} / {view.maxHealth}</span></div>
-          <div className={`health-track${view.health <= view.maxHealth * .3 ? " low" : ""}`} id="health-meter" role="meter" aria-label="Paladin health" aria-valuemin={0} aria-valuemax={view.maxHealth} aria-valuenow={view.health}>
-            <span id="health-fill" style={{ width: `${100 * view.health / view.maxHealth}%` }} />
+          <div className={`health-track${view.health <= view.maxHealth * .3 ? " low" : ""}`} id="health-meter" role="meter" aria-label={`${classLabel} health`} aria-valuemin={0} aria-valuemax={view.maxHealth} aria-valuenow={view.health}>
+            <span id="health-fill" style={{ width: `${Math.min(100, Math.max(0, 100 * view.health / view.maxHealth))}%` }} />
           </div>
         </div>
         <div className="progress">
@@ -105,21 +114,30 @@ function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
         <button className="toolbar-button audio-unlock" type="button" id="audio-unlock" hidden={!view.audioUnlock} onClick={handlers.unlockAudio}>Tap to enable sound</button>
       </div>
       <div className="combat-controls" role="group" aria-label="Combat abilities" inert={!playing}>
-        <button className="action-button skill-button" id="touch-bell" type="button" aria-label="Bellbreaker" aria-describedby="bell-binding bell-status" title={bellLabel} data-cooldown={bell.active} style={style(bell.progress)}><span>Bell<wbr />breaker</span><kbd className="action-binding" id="bell-binding">{hints.bell}</kbd><span className="ability-status" id="bell-status">{bell.text}</span></button>
-        <button className="action-button skill-button" id="touch-rush" type="button" aria-label="Shield Rush" aria-describedby="rush-binding rush-status" title={rushLabel} data-cooldown={rush.active} style={style(rush.progress)}><span>Shield Rush</span><kbd className="action-binding" id="rush-binding">{hints.rush}</kbd><span className="ability-status" id="rush-status">{rush.text}</span></button>
+        <button className="action-button skill-button" id="touch-bell" type="button" aria-label={bellName} aria-describedby="bell-binding bell-status" title={bellLabel} data-cooldown={bell.active} style={style(bell.progress)}><span>{bellName === "Bellbreaker" ? <>Bell<wbr />breaker</> : bellName}</span><kbd className="action-binding" id="bell-binding">{hints.bell}</kbd><span className="ability-status" id="bell-status">{bell.text}</span></button>
+        <button className="action-button skill-button" id="touch-rush" type="button" aria-label={rushName} aria-describedby="rush-binding rush-status" title={rushLabel} data-cooldown={rush.active} style={style(rush.progress)}><span>{rushName}</span><kbd className="action-binding" id="rush-binding">{hints.rush}</kbd><span className="ability-status" id="rush-status">{rush.text}</span></button>
         <button className="action-button attack-button" id="touch-attack" type="button" aria-label="Attack" aria-describedby="attack-binding" title={attackLabel}><span>Attack</span><kbd className="action-binding" id="attack-binding">{hints.attack}</kbd></button>
       </div>
       <section className="outcome" id="start-panel" aria-labelledby="start-title" hidden={view.mode !== "title"}>
-        <div className="outcome-card start-card"><h1 id="start-title">The Briar Stair</h1><fieldset className="difficulty"><legend>Difficulty</legend><div className="difficulty-options">
-          {(["easy", "medium", "hard"] as const).map(level => <label key={level}><input type="radio" name="difficulty" id={`difficulty-${level}`} value={level} checked={view.difficulty === level} onChange={() => handlers.selectDifficulty(level)} /><span>{level[0].toUpperCase() + level.slice(1)}</span></label>)}
-        </div></fieldset><button className="primary-button" id="start-game" type="button" onClick={handlers.start}>Start Game</button></div>
+        <div className="outcome-card start-card">
+          <h1 id="start-title">The Briar Stair</h1>
+          <fieldset className="hero-class"><legend>Class</legend><div className="class-options">
+            {(["paladin", "wizard"] as const).map(hero => <label key={hero}><input type="radio" name="heroClass" id={`class-${hero}`} value={hero} checked={view.heroClass === hero} onChange={() => handlers.selectClass(hero)} /><span>{classes[hero].label}</span></label>)}
+          </div></fieldset>
+          <fieldset className="difficulty"><legend>Difficulty</legend><div className="difficulty-options">
+            {(["easy", "medium", "hard"] as const).map(level => <label key={level}><input type="radio" name="difficulty" id={`difficulty-${level}`} value={level} checked={view.difficulty === level} onChange={() => handlers.selectDifficulty(level)} /><span>{level[0].toUpperCase() + level.slice(1)}</span></label>)}
+          </div></fieldset>
+          <button className="primary-button" id="start-game" type="button" onClick={handlers.start}>Start Game</button>
+        </div>
       </section>
       <section className="outcome" id="pause-panel" aria-labelledby="pause-title" hidden={view.mode !== "paused"}><div className="outcome-card start-card"><h1 id="pause-title">Paused</h1><button className="primary-button" id="resume" type="button" onClick={handlers.resume}>Resume</button></div></section>
       <section className="outcome" id="clear-panel" aria-labelledby="clear-title" hidden={view.mode !== "clear"}><div className="outcome-card"><h1 id="clear-title">{view.clear.title}</h1><p id="clear-copy">{view.clear.copy}</p><button className="primary-button" id="continue-floor" type="button" onClick={handlers.advance}>Continue</button></div></section>
       <section className="outcome" id="outcome" aria-labelledby="outcome-title" hidden={!resultVisible}><div className="outcome-card">
-        <h1 id="outcome-title">{view.result.title}</h1><p id="outcome-copy">{view.result.copy}</p><p id="result-difficulty">{view.result.difficulty}</p>
+        <h1 id="outcome-title">{view.result.title}</h1><p id="outcome-copy">{view.result.copy}</p>
+        <p id="result-meta"><span id="result-class">{view.result.heroClass}</span>{view.result.heroClass && view.result.difficulty ? " · " : ""}<span id="result-difficulty">{view.result.difficulty}</span></p>
         <dl className="score-summary" id="score-summary"><div><dt>Run score</dt><dd id="result-score">{view.result.score}</dd></div><div><dt>Personal best</dt><dd id="result-best">{view.result.best}</dd></div></dl>
-        <dl className="score-summary" id="legacy-score-summary" hidden={!view.result.fifteenFloorBest && !view.result.legacyBest}>
+        <dl className="score-summary" id="legacy-score-summary" hidden={!hasLegacy}>
+          <div><dt>20-floor best</dt><dd id="result-twenty-floor-best">{view.result.twentyFloorBest}</dd></div>
           <div><dt>15-floor best</dt><dd id="result-fifteen-floor-best">{view.result.fifteenFloorBest}</dd></div>
           <div><dt>10-floor best</dt><dd id="result-legacy-best">{view.result.legacyBest}</dd></div>
         </dl>

@@ -1,18 +1,22 @@
+export { drawEnemy } from "./enemySprites.js";
+
 const sprites = (() => {
   "use strict";
 
   const INK = "#151c22";
   const NAVY = "#2a3946";
-  const IVORY = "#e7e0c5";
-  const GLINT = "#fff3d6";
   const GILT = "#ffdc89";
-  const FLASH = "#fff6dc";
   const GHOST_LIGHT = "#d4f0df";
   const GHOST_MID = "#85b8a8";
   const GHOST_DARK = "#3e6163";
   const GHOST_EDGE = "#254144";
+  const WIZ_GHOST_LIGHT = "#d8f0ff";
+  const WIZ_GHOST_MID = "#86b5e0";
+  const WIZ_GHOST_DARK = "#3a4f78";
+  const WIZ_GHOST_EDGE = "#223254";
   const TAU = 2 * Math.PI;
   let ghostMode = false;
+  let wizardGhost = false;
 
   const clamp = value => Math.min(1, Math.max(0, value));
   const mix = (start, end, fraction) => start + (end - start) * fraction;
@@ -21,18 +25,28 @@ const sprites = (() => {
     return fraction * fraction * (3 - 2 * fraction);
   };
 
-  function box(ctx, color, x, y, width, height) {
-    ctx.fillStyle = color;
-    ctx.fillRect(Math.round(x), Math.round(y), width, height);
+  function ghostEdge() {
+    return wizardGhost ? WIZ_GHOST_EDGE : GHOST_EDGE;
   }
 
-  function shape(ctx, color, points) {
+  function ghostColors() {
+    return wizardGhost
+      ? [WIZ_GHOST_LIGHT, WIZ_GHOST_MID, WIZ_GHOST_DARK]
+      : [GHOST_LIGHT, GHOST_MID, GHOST_DARK];
+  }
+
+  function shape(ctx, color, points, outline = null, thickness = 0.9) {
     ctx.beginPath();
     ctx.moveTo(...points[0]);
     for (const point of points.slice(1)) ctx.lineTo(...point);
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
+    if (outline) {
+      ctx.strokeStyle = ghostMode ? ghostEdge() : outline;
+      ctx.lineWidth = thickness;
+      ctx.stroke();
+    }
   }
 
   function ramp(ctx, x1, y1, x2, y2, colors) {
@@ -45,7 +59,7 @@ const sprites = (() => {
     ctx.fillStyle = color;
     ctx.fill(geometry);
     if (edge) {
-      ctx.strokeStyle = ghostMode ? GHOST_EDGE : edge;
+      ctx.strokeStyle = ghostMode ? ghostEdge() : edge;
       ctx.lineWidth = thickness;
       ctx.stroke(geometry);
     }
@@ -57,7 +71,7 @@ const sprites = (() => {
     ctx.fillStyle = color;
     ctx.fill();
     if (outline) {
-      ctx.strokeStyle = ghostMode ? GHOST_EDGE : outline;
+      ctx.strokeStyle = ghostMode ? ghostEdge() : outline;
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
@@ -96,22 +110,29 @@ const sprites = (() => {
   };
 
   function steel(ctx, x1, y1, x2, y2, light) {
-    if (ghostMode) return ramp(ctx, x1, y1, x2, y2, [GHOST_LIGHT, GHOST_MID, GHOST_DARK]);
+    if (ghostMode) return ramp(ctx, x1, y1, x2, y2, ghostColors());
     return ramp(ctx, x1, y1, x2, y2, light
       ? ["#fffbe0", "#c2d1c3", "#5d7b80"]
       : ["#e1e9d9", "#8ca8a8", "#3b5866"]);
   }
 
   function brass(ctx, x1, y1, x2, y2) {
-    if (ghostMode) return ramp(ctx, x1, y1, x2, y2, [GHOST_LIGHT, GHOST_MID, GHOST_DARK]);
+    if (ghostMode) return ramp(ctx, x1, y1, x2, y2, ghostColors());
     return ramp(ctx, x1, y1, x2, y2, ["#ffdea1", "#bd894d", "#694937"]);
+  }
+
+  function robe(ctx, x1, y1, x2, y2, light) {
+    if (ghostMode) return ramp(ctx, x1, y1, x2, y2, ghostColors());
+    return ramp(ctx, x1, y1, x2, y2, light
+      ? ["#f7f7ff", "#98b8de", "#4c6a98"]
+      : ["#5473a8", "#334772", "#1e2a48"]);
   }
 
   function boot(ctx, x, y, direction, light) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(direction, 1);
-    path(ctx, ghostMode ? GHOST_DARK : NAVY, GEO.boot, INK, 1.2);
+    path(ctx, ghostMode ? ghostColors()[2] : NAVY, GEO.boot, INK, 1.2);
     path(ctx, steel(ctx, 0, -7, 2, -.8, light), GEO.boot);
     if (!ghostMode) {
       line(ctx, "rgba(248, 242, 203, .68)", .55, [[-2.1, -5.1], [1.4, -4.6], [2.8, -3.7]]);
@@ -127,7 +148,7 @@ const sprites = (() => {
   }
 
   function armor(ctx, view, light) {
-    path(ctx, ghostMode ? GHOST_DARK : ramp(ctx, -4, -14, 6, -5, ["#547f73", "#365d53", "#28433e"]), GEO.coat);
+    path(ctx, ghostMode ? ghostColors()[2] : ramp(ctx, -4, -14, 6, -5, ["#547f73", "#365d53", "#28433e"]), GEO.coat);
     if (!ghostMode) {
       if (view === "back") {
         line(ctx, "#82a48a", .65, [[-2.1, -11], [-2.8, -7.1]]);
@@ -137,7 +158,7 @@ const sprites = (() => {
       }
     }
     path(ctx, steel(ctx, -5, -20, 5, -9, light), GEO.body, INK, 1.05);
-    path(ctx, steel(ctx, -4, -19, 5, -11, light), GEO.chest, ghostMode ? GHOST_EDGE : "#52666a", .65);
+    path(ctx, steel(ctx, -4, -19, 5, -11, light), GEO.chest, ghostMode ? ghostEdge() : "#52666a", .65);
     if (!ghostMode) {
       if (view === "back") {
         line(ctx, "#48636a", .7, [[-4, -16], [-1, -14.5], [4.7, -15]]);
@@ -158,7 +179,7 @@ const sprites = (() => {
     ctx.rotate(pitch);
     ctx.translate(0, 24.5);
     path(ctx, steel(ctx, -5.6, -33.7, 6.2, -19.1, light), GEO.helm, INK, 1.1);
-    path(ctx, brass(ctx, -.7, -36, 3.8, -33.5), GEO.crest, ghostMode ? GHOST_EDGE : "#705640", .65);
+    path(ctx, brass(ctx, -.7, -36, 3.8, -33.5), GEO.crest, ghostMode ? ghostEdge() : "#705640", .65);
     if (!ghostMode) {
       const glint = new Path2D();
       glint.moveTo(-6.2, -30.7);
@@ -194,8 +215,8 @@ const sprites = (() => {
     ctx.scale(projection, 1);
     if (!ghostMode) oval(ctx, "#191f24", .3, .55, 8.6, 9);
     oval(ctx, brass(ctx, -6, -7.7, 5, 8), 0, 0, 8, 8.4, 0, "#31282a");
-    oval(ctx, ghostMode ? GHOST_MID : light ? "#8eab83" : ramp(ctx, -5, -6, 5, 6, ["#478779", "#2c6358", "#1e3b3e"]),
-      -.26, -.24, 6.2, 6.65, 0, ghostMode ? GHOST_EDGE : "#554932");
+    oval(ctx, ghostMode ? ghostColors()[1] : light ? "#8eab83" : ramp(ctx, -5, -6, 5, 6, ["#478779", "#2c6358", "#1e3b3e"]),
+      -.26, -.24, 6.2, 6.65, 0, ghostMode ? ghostEdge() : "#554932");
     if (!ghostMode) {
       ctx.save();
       ctx.translate(-.3, -.4);
@@ -216,9 +237,9 @@ const sprites = (() => {
     const elbowX = mix(shoulderX, handX, .48) - Math.sin(armAngle) * elbowFlare;
     const elbowY = mix(shoulderY, handY, .48) + Math.cos(armAngle) * elbowFlare;
     const arm = [[shoulderX, shoulderY], [elbowX, elbowY], [handX, handY]];
-    line(ctx, ghostMode ? GHOST_EDGE : INK, 5.75, arm);
+    line(ctx, ghostMode ? ghostEdge() : INK, 5.75, arm);
     line(ctx, steel(ctx, shoulderX - 2, shoulderY - 2, handX + 1, handY + 2, light), 4.1, arm);
-    line(ctx, ghostMode ? GHOST_EDGE : INK, 3.6, [[shaftX, shaftY], [tipX, tipY]]);
+    line(ctx, ghostMode ? ghostEdge() : INK, 3.6, [[shaftX, shaftY], [tipX, tipY]]);
     line(ctx, brass(ctx, shaftX, shaftY - 1.4, shaftX, shaftY + 1.4), 2.1, [[shaftX, shaftY], [tipX, tipY]]);
     oval(ctx, steel(ctx, handX - 2, handY - 2, handX + 2, handY + 2, light), handX, handY, 2.8, 2.1, shaftAngle, INK);
     ctx.save();
@@ -232,6 +253,163 @@ const sprites = (() => {
       oval(ctx, "#ffe4a4", .1, -.9, .76, 1);
     }
     ctx.restore();
+  }
+
+  function wizardBoot(ctx, x, y, direction, light) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(direction, 1);
+    shape(ctx, ghostMode ? ghostColors()[2] : light ? "#9fb3d4" : "#242c44",
+      [[-3, -5], [2, -5.5], [5.5, -2.5], [4.5, 0.2], [-2.5, 0.2], [-3.5, -2]], INK, 1);
+    if (!ghostMode) line(ctx, "#c6a062", 0.7, [[-2, -2], [3.5, -2]]);
+    ctx.restore();
+  }
+
+  function wizardBody(ctx, view, light, dashBurst) {
+    const trail = dashBurst * 4.5;
+    // Layered battlemage cloak & tunic
+    shape(ctx, robe(ctx, -8, -20, 8, -3, light),
+      [[-7 - trail * 0.6, -4], [-8.5, -14], [-6, -20], [6, -20], [8.5, -14], [7.5, -4], [1.5, -2.2], [-2.5, -2.5]], INK, 1.1);
+    if (!ghostMode) {
+      // Gold-trimmed stole & sash
+      if (view === "back") {
+        shape(ctx, "#233052", [[-6, -19], [6, -19], [8 - trail * 0.4, -6], [-7 - trail * 0.5, -6]], "#182038", 0.7);
+        line(ctx, "#d8b16a", 0.9, [[-5.5, -7.5], [0, -6.2], [6.5, -7.5]]);
+      } else {
+        shape(ctx, "#212e4e", [[-2.6, -19.5], [2.6, -19.5], [3.4, -4], [0, -2.5], [-3.4, -4]]);
+        line(ctx, "#e6c178", 1.0, [[-2.6, -18.5], [-3.1, -4.5]]);
+        line(ctx, "#e6c178", 1.0, [[2.6, -18.5], [3.1, -4.5]]);
+        line(ctx, "#46293d", 1.7, [[-5.5, -11.2], [0, -10.3], [5.5, -11.2]]);
+        oval(ctx, "#9ee8ff", 0, -10.6, 1.5, 1.1, 0, "#d8b06a");
+      }
+    }
+    // Mantle shoulders
+    oval(ctx, robe(ctx, -10, -19, -4, -13, light), -7.6, -16.2, 4.1, 3.1, -0.35, INK);
+    oval(ctx, robe(ctx, 4, -19, 10, -13, light), 7.2, -16.0, 3.6, 2.9, 0.4, INK);
+    if (!ghostMode) {
+      line(ctx, "#e3bc74", 0.85, [[-9.5, -14.8], [-5, -13.6]]);
+      line(ctx, "#e3bc74", 0.85, [[4.8, -13.6], [8.8, -14.6]]);
+    }
+  }
+
+  function wizardHead(ctx, view, headShift, light, pitch, dashBurst) {
+    ctx.save();
+    ctx.translate(headShift, 0);
+    ctx.translate(0, -24.5);
+    ctx.rotate(pitch - dashBurst * 0.14);
+    ctx.translate(0, 24.5);
+
+    // Face / hood shadow beneath brim
+    oval(ctx, ghostMode ? ghostColors()[2] : "#1d2236", 0, -22.8, 5.8, 5.2, 0, INK);
+    if (!ghostMode && view !== "back") {
+      if (view === "side") {
+        oval(ctx, "#9ef0ff", 3.4, -22.8, 1.5, 1.1);
+      } else {
+        oval(ctx, "#9ef0ff", -2.2, -22.6, 1.3, 1.0);
+        oval(ctx, "#9ef0ff", 2.3, -22.6, 1.3, 1.0);
+      }
+    }
+
+    // Wide pointed battlemage hat brim
+    oval(ctx, robe(ctx, -12, -27, 12, -23, light), 0, -25.8, 11.4, 3.6, -0.06, INK);
+    if (!ghostMode) line(ctx, "#e2bc76", 0.9, [[-9.5, -25.4], [0, -23.6], [9.5, -25.4]]);
+    // Swept pointed hat cone (sweeps further back while dashing!)
+    const tipBack = -6.5 - dashBurst * 4.5;
+    shape(ctx, robe(ctx, -8, -40, 7, -25, light),
+      [[-6.5, -26.4], [-4.5, -33.5], [tipBack, -39.5], [2.5, -35.8], [6.5, -26.4]], INK, 1.05);
+    if (!ghostMode) {
+      // Gold hat band & star clasp
+      line(ctx, "#e7c076", 1.8, [[-6.1, -27.2], [0, -26.2], [6.1, -27.2]]);
+      oval(ctx, "#b8f4ff", view === "side" ? 2.8 : 0, -26.8, 1.4, 1.2, 0, "#75583a");
+    }
+    ctx.restore();
+  }
+
+  function wizardOrb(ctx, x, y, skillId, time) {
+    if (ghostMode) {
+      oval(ctx, WIZ_GHOST_LIGHT, x, y, 3.2, 3.2, 0, WIZ_GHOST_EDGE);
+      return;
+    }
+    const pulse = Math.sin(time * 7) * 0.4;
+    const isCinder = skillId === "cinder";
+    const isFrost = skillId === "frost";
+    const halo = isCinder ? "rgba(255, 152, 74, 0.38)" : isFrost ? "rgba(130, 234, 255, 0.42)" : "rgba(132, 212, 255, 0.34)";
+    const core = isCinder ? "#ffaf5c" : isFrost ? "#a8f2ff" : "#8fd8ff";
+    oval(ctx, halo, x, y, 5.4 + pulse, 5.4 + pulse);
+    oval(ctx, core, x, y, 2.9 + pulse * 0.4, 2.9 + pulse * 0.4, 0, "#24344d");
+    oval(ctx, "#ffffff", x - 0.8, y - 0.8, 1.0, 0.9);
+  }
+
+  function wizardStaff(ctx, shoulderX, shoulderY, handX, handY, tipX, tipY, light, skillId, time) {
+    const shaftAngle = Math.atan2(tipY - handY, tipX - handX);
+    const buttX = handX - Math.cos(shaftAngle) * 7;
+    const buttY = handY - Math.sin(shaftAngle) * 7;
+    const elbowX = mix(shoulderX, handX, 0.5);
+    const elbowY = mix(shoulderY, handY, 0.5) + 1.5;
+    const arm = [[shoulderX, shoulderY], [elbowX, elbowY], [handX, handY]];
+    line(ctx, ghostMode ? ghostEdge() : INK, 4.8, arm);
+    line(ctx, robe(ctx, shoulderX - 2, shoulderY - 2, handX + 1, handY + 2, light), 3.2, arm);
+    line(ctx, ghostMode ? ghostEdge() : INK, 3.2, [[buttX, buttY], [tipX, tipY]]);
+    line(ctx, ghostMode ? ghostColors()[1] : "#9e7d52", 1.7, [[buttX, buttY], [tipX, tipY]]);
+    if (ghostMode) {
+      oval(ctx, WIZ_GHOST_LIGHT, tipX, tipY, 3.4, 3.4, 0, WIZ_GHOST_EDGE);
+      return;
+    }
+    const pulse = Math.sin(time * 9) * 0.5;
+    const isCinder = skillId === "cinder";
+    const isFrost = skillId === "frost";
+    const outer = isCinder ? "rgba(255, 142, 62, 0.45)" : isFrost ? "rgba(134, 236, 255, 0.50)" : "rgba(134, 212, 255, 0.36)";
+    const crystal = isCinder ? "#ff9e4a" : isFrost ? "#b6f4ff" : "#8edaff";
+    oval(ctx, outer, tipX, tipY, 5.5 + pulse, 5.5 + pulse);
+    ctx.save();
+    ctx.translate(tipX, tipY);
+    ctx.rotate(shaftAngle);
+    shape(ctx, "#d8b16a", [[-3, -2.2], [1, -3.5], [1, 3.5], [-3, 2.2]], INK, 0.7);
+    shape(ctx, crystal, [[0, -3.2], [5.8, 0], [0, 3.2], [-2, 0]], INK, 0.8);
+    oval(ctx, "#ffffff", 1.4, -0.5, 1.3, 0.8);
+    ctx.restore();
+  }
+
+  function wizardStaffPose(dx, dy, attack, dodge, dashBurst) {
+    const sideX = dy;
+    const sideY = -dx;
+    const idleHandX = sideX * 8 + dx * 5;
+    const idleHandY = -12.5 + sideY * 2.5 + dy * 2;
+    const idleTipX = sideX * 13 + dx * 12;
+    const idleTipY = -25 + sideY * 4 + dy * 4;
+    if (!attack && dodge) {
+      return [
+        mix(idleHandX, sideX * 5 - dx * 9, dashBurst),
+        mix(idleHandY, -10.5 + sideY * 2 - dy * 4, dashBurst),
+        mix(idleTipX, sideX * 9 - dx * 19, dashBurst),
+        mix(idleTipY, -16 + sideY * 3 - dy * 8, dashBurst)
+      ];
+    }
+    if (!attack) return [idleHandX, idleHandY, idleTipX, idleTipY];
+    const { phase, angle, skillId, step } = attack;
+    if (skillId === "frost") {
+      const lift = phase < 0.48 ? smooth(phase / 0.48) : 1 - smooth((phase - 0.48) / 0.24);
+      const slam = phase >= 0.48 ? smooth((phase - 0.48) / 0.16) * (1 - smooth((phase - 0.72) / 0.28)) : 0;
+      return [
+        dx * 8 + sideX * 3,
+        -15 - lift * 9 + slam * 8,
+        dx * 15 + sideX * 4,
+        -29 - lift * 11 + slam * 18
+      ];
+    }
+    const thrust = skillId === "cinder"
+      ? smooth(phase / 0.16) * (1 - smooth((phase - 0.72) / 0.28))
+      : Math.sin(Math.PI * clamp(phase / 0.75));
+    const sweepTwist = skillId === "cinder" ? 0 : (step === 1 ? -0.22 : step === 2 ? 0 : 0.22) * (1 - thrust);
+    const rx = Math.cos(angle + sweepTwist);
+    const ry = Math.sin(angle + sweepTwist);
+    const reach = skillId === "cinder" ? 24 : step === 2 ? 25 : 21;
+    return [
+      mix(idleHandX, rx * 11 + sideX * 3, thrust),
+      mix(idleHandY, -13 + ry * 7, thrust),
+      mix(idleTipX, rx * reach, thrust),
+      mix(idleTipY, -16 + ry * reach * 0.72, thrust)
+    ];
   }
 
   const WEAPON_MOVES = [
@@ -263,9 +441,9 @@ const sprites = (() => {
       return [sideX * 8 - dx * 3, -14 + sideY * 3, sideX * 14 - dx * 12, -23 + sideY * 5 - dy * 5];
     }
 
-    const {step, phase, angle} = attack;
+    const { step, phase, angle } = attack;
     const motion = attack.skill === "bell" ? BELL_MOVE : WEAPON_MOVES[step];
-    const {ready, hit, follow, windup, settle} = motion;
+    const { ready, hit, follow, windup, settle } = motion;
     const contact = attack.contact ?? motion.contact;
     let pose;
     let idleBlend = 0;
@@ -291,9 +469,14 @@ const sprites = (() => {
     ];
   }
 
-  function attackMotion(attack) {
-    if (!attack) return {drive: 0, coil: 0, weight: 0, jump: 0};
-    const {phase, step} = attack;
+  function attackMotion(attack, heroClass = "paladin") {
+    if (!attack) return { drive: 0, coil: 0, weight: 0, jump: 0 };
+    const { phase, step } = attack;
+    if (heroClass === "wizard") {
+      const recoil = attack.skillId === "cinder" ? Math.sin(Math.PI * phase) * 2.5
+        : Math.sin(Math.PI * clamp(phase / 0.7)) * 2.2;
+      return { drive: recoil, coil: recoil * 0.25, weight: recoil * 0.2, jump: 0 };
+    }
     if (attack.skill === "rush") {
       const lean = Math.sin(Math.PI * phase);
       return { drive: 5 * lean, coil: lean, weight: lean, jump: 0 };
@@ -330,14 +513,15 @@ const sprites = (() => {
    * @param {CanvasRenderingContext2D} ctx
    * @param {number} x
    * @param {number} y
-   * @param {{ angle?: number, moving?: boolean, speed?: number, walk?: number, time?: number, attack?: any, dodge?: any, flash?: number, hurt?: any, ghost?: number }} [pose]
+   * @param {{ heroClass?: string, angle?: number, moving?: boolean, speed?: number, walk?: number, time?: number, attack?: any, dodge?: any, flash?: number, hurt?: any, ghost?: number }} [pose]
    */
-  function drawPlayer(ctx, x, y, {angle = Math.PI / 2, moving = false, speed = 1, walk = 0, time = 0,
-      attack = null, dodge = null, flash = 0, hurt = null, ghost = 0} = {}) {
+  function drawPlayer(ctx, x, y, { heroClass = "paladin", angle = Math.PI / 2, moving = false, speed = 1, walk = 0, time = 0,
+      attack = null, dodge = null, flash = 0, hurt = null, ghost = 0 } = {}) {
+    const isWizard = heroClass === "wizard";
     const staggered = hurt && hurt.phase < 1;
     const swing = staggered ? null : attack;
     const dashing = !staggered && !swing && Boolean(dodge);
-    const rushing = swing?.skill === "rush";
+    const rushing = !isWizard && swing?.skill === "rush";
     const dashBurst = dashing
       ? smooth((dodge.phase ?? 0) / 0.16) * (1 - smooth(((dodge.phase ?? 0) - 0.68) / 0.32)) : 0;
     const direction = swing ? swing.angle : dashing ? dodge.angle : Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
@@ -352,14 +536,16 @@ const sprites = (() => {
     const gait = GAITS[diagonally ? "diagonal" : view];
     const effort = .48 + .52 * clamp(speed);
     const stride = moving && !staggered && !swing && !dashing ? Math.sin(walk * .32) * effort : 0;
-    const {drive, coil, weight, jump} = attackMotion(swing);
+    const { drive, coil, weight, jump } = attackMotion(swing, heroClass);
     const lift = staggered ? brace * 1.75
       : swing ? weight * 2.3 : moving && !dashing ? -Math.abs(stride) * gait.rise : Math.sin(time * 5) * .43;
     const stepX = stride * dx * gait.x;
     const stepY = stride * dy * gait.y;
     const light = flash > .24;
     const previousGhost = ghostMode;
+    const previousWizardGhost = wizardGhost;
     ghostMode = ghost > 0;
+    wizardGhost = isWizard;
 
     ctx.save();
     try {
@@ -371,7 +557,7 @@ const sprites = (() => {
         shadow(ctx, 13 + dashBurst * 5, 1 + dashBurst * 0.12);
         ctx.restore();
       } else {
-        shadow(ctx, 13 - jump * .13, 1 - jump * .012);
+        shadow(ctx, (isWizard ? 12 : 13) - jump * .13, 1 - jump * .012);
       }
       const splay = gait.splay + brace * 1.5 + weight * .6;
       const frontX = dashing ? dx * dashBurst * 5.2 : 0;
@@ -384,255 +570,73 @@ const sprites = (() => {
       ];
       feet.sort((a, b) => a[1] - b[1]);
       for (const [footX, footY] of feet) {
-        boot(ctx, footX + dx * weight * 1.45, footY + dy * weight * 1.2 - jump, turn, light);
+        if (isWizard) wizardBoot(ctx, footX + dx * weight * 1.2, footY + dy * weight * 1.0, turn, light);
+        else boot(ctx, footX + dx * weight * 1.45, footY + dy * weight * 1.2 - jump, turn, light);
       }
       const bodyX = dashing ? dx * dashBurst * 4.5 : dx * drive + recoilX * 3 + stride * dy * .34;
       const bodyY = dashing ? dashBurst * 2.6 + dy * dashBurst * 2.2 : lift + dy * drive + recoilY * 2.9 - jump;
       const bodyTilt = dashing ? dx * dashBurst * 0.24 : dx * (drive * .045 + coil * .04) + recoilX * .085;
       ctx.translate(bodyX, bodyY);
       ctx.rotate(bodyTilt);
-      const shieldDrive = rushing ? 11 * Math.sin(Math.PI * swing.phase) : 0;
-      const shieldX = dashing
-        ? mix(-dy * 10.2 + dx * 3, -dy * 6.5 - dx * 4.5, dashBurst)
-        : -dy * (10.2 - coil * 2.6) + dx * (3 + coil * 2.7) - recoilX * 1.95 + dx * shieldDrive;
-      const shieldY = dashing
-        ? mix(-12.1 + dx * 5.4 + dy * 1.4, -10.2 + dx * 2.5 - dy * 2.5, dashBurst)
-        : -12.1 + dx * 5.4 + dy * 1.4 - brace * 4.7 - recoilY * 2.3 + stride * dx * .5 + dy * shieldDrive * .65;
-      const shieldTilt = -dx * .15 + brace * .15 * turn - coil * .21 * turn - dashBurst * .18 * turn;
-      const projection = 1 - Math.abs(dx) * .29 + brace * .12 - dashBurst * .1;
-      const [handX, handY, tipX, tipY] = weaponPose(dx, dy, swing, dashing ? dodge : null, dashBurst);
-      const shoulderX = dy * 7 + dx * 1.5;
-      const shoulderY = -16.5 - dx * 3;
-      const maceX = tipX + recoilX * 2 - stride * dx * .8;
-      const maceY = tipY + brace * 2.7 - stride * dy * 1.15;
-      const shieldBehind = !rushing && (dy < -.55 || dx < -.75);
-      const maceBehind = view === "back" ? tipY < -22.5 : dx > .75 && tipY < -20;
-      if (shieldBehind) shield(ctx, shieldX, shieldY, light, shieldTilt, projection);
-      if (maceBehind) mace(ctx, shoulderX, shoulderY, handX, handY, maceX, maceY, light, dy * 1.9);
-      ctx.save();
-      ctx.scale(turn, 1);
-      armor(ctx, view, light);
-      ctx.translate(0, recoilY * 1.75 + (coil - weight) * .8);
-      helmet(ctx, view, (diagonally || view === "side" ? 1.65 : 0) + recoilX * turn * 1.3,
-        light, stride * turn * .02 + recoilX * turn * .05 + dashBurst * turn * .08);
-      ctx.restore();
-      if (!maceBehind) mace(ctx, shoulderX, shoulderY, handX, handY, maceX, maceY, light, dy * 1.9);
-      if (!shieldBehind) shield(ctx, shieldX, shieldY, light, shieldTilt, projection);
+
+      if (isWizard) {
+        const orbX = dashing
+          ? mix(-dy * 10 + dx * 3, -dy * 6 - dx * 6, dashBurst)
+          : -dy * 10 + dx * 4 - recoilX * 2;
+        const orbY = dashing
+          ? mix(-14 + Math.sin(time * 5) * 1.2, -11.5 - dy * 2, dashBurst)
+          : -14 + Math.sin(time * 5) * 1.2 + dx * 3 + dy * 1.5 - brace * 3;
+        const [handX, handY, tipX, tipY] = wizardStaffPose(dx, dy, swing, dashing ? dodge : null, dashBurst);
+        const shoulderX = dy * 6.5 + dx * 1.5;
+        const shoulderY = -16.2 - dx * 2.5;
+        const orbBehind = dy < -0.55 || dx < -0.75;
+        const staffBehind = view === "back" ? tipY < -20 : dx > 0.75 && tipY < -20;
+        const skillId = swing?.skillId ?? null;
+        if (orbBehind) wizardOrb(ctx, orbX, orbY, skillId, time);
+        if (staffBehind) wizardStaff(ctx, shoulderX, shoulderY, handX, handY, tipX, tipY, light, skillId, time);
+        ctx.save();
+        ctx.scale(turn, 1);
+        wizardBody(ctx, view, light, dashBurst);
+        ctx.translate(0, recoilY * 1.6 + (coil - weight) * 0.6);
+        wizardHead(ctx, view, (diagonally || view === "side" ? 1.4 : 0) + recoilX * turn * 1.2,
+          light, stride * turn * 0.02 + recoilX * turn * 0.05, dashBurst);
+        ctx.restore();
+        if (!staffBehind) wizardStaff(ctx, shoulderX, shoulderY, handX, handY, tipX, tipY, light, skillId, time);
+        if (!orbBehind) wizardOrb(ctx, orbX, orbY, skillId, time);
+      } else {
+        const shieldDrive = rushing ? 11 * Math.sin(Math.PI * swing.phase) : 0;
+        const shieldX = dashing
+          ? mix(-dy * 10.2 + dx * 3, -dy * 6.5 - dx * 4.5, dashBurst)
+          : -dy * (10.2 - coil * 2.6) + dx * (3 + coil * 2.7) - recoilX * 1.95 + dx * shieldDrive;
+        const shieldY = dashing
+          ? mix(-12.1 + dx * 5.4 + dy * 1.4, -10.2 + dx * 2.5 - dy * 2.5, dashBurst)
+          : -12.1 + dx * 5.4 + dy * 1.4 - brace * 4.7 - recoilY * 2.3 + stride * dx * .5 + dy * shieldDrive * .65;
+        const shieldTilt = -dx * .15 + brace * .15 * turn - coil * .21 * turn - dashBurst * .18 * turn;
+        const projection = 1 - Math.abs(dx) * .29 + brace * .12 - dashBurst * .1;
+        const [handX, handY, tipX, tipY] = weaponPose(dx, dy, swing, dashing ? dodge : null, dashBurst);
+        const shoulderX = dy * 7 + dx * 1.5;
+        const shoulderY = -16.5 - dx * 3;
+        const maceX = tipX + recoilX * 2 - stride * dx * .8;
+        const maceY = tipY + brace * 2.7 - stride * dy * 1.15;
+        const shieldBehind = !rushing && (dy < -.55 || dx < -.75);
+        const maceBehind = view === "back" ? tipY < -22.5 : dx > .75 && tipY < -20;
+        if (shieldBehind) shield(ctx, shieldX, shieldY, light, shieldTilt, projection);
+        if (maceBehind) mace(ctx, shoulderX, shoulderY, handX, handY, maceX, maceY, light, dy * 1.9);
+        ctx.save();
+        ctx.scale(turn, 1);
+        armor(ctx, view, light);
+        ctx.translate(0, recoilY * 1.75 + (coil - weight) * .8);
+        helmet(ctx, view, (diagonally || view === "side" ? 1.65 : 0) + recoilX * turn * 1.3,
+          light, stride * turn * .02 + recoilX * turn * .05 + dashBurst * turn * .08);
+        ctx.restore();
+        if (!maceBehind) mace(ctx, shoulderX, shoulderY, handX, handY, maceX, maceY, light, dy * 1.9);
+        if (!shieldBehind) shield(ctx, shieldX, shieldY, light, shieldTilt, projection);
+      }
     } finally {
       ghostMode = previousGhost;
+      wizardGhost = previousWizardGhost;
       ctx.restore();
     }
-  }
-
-  const SHADE_PALETTES = [
-    {edge: "#75666b", light: "#55505f", mid: "#363344", mantle: "#ad805d", mask: "#e4bd85"},
-    {edge: "#5e726f", light: "#485e5d", mid: "#293e42", mantle: "#89997e", mask: "#c8d5a0"},
-    {edge: "#74657a", light: "#584968", mid: "#3a3048", mantle: "#a68283", mask: "#dbafb2"}
-  ];
-  const RUNNER_PALETTE = {edge: "#ce9471", light: "#996357", mid: "#623f46", mantle: "#cf8e72", mask: "#f1c7a0"};
-
-  function shadeFoot(ctx, x, y, palette, flash) {
-    ctx.save();
-    ctx.translate(Math.round(x), Math.round(y));
-    shape(ctx, "#151724", [[-3, -6], [2, -6], [3, -4], [5, -2],
-      [5, 1], [-3, 1], [-5, -1], [-5, -4]]);
-    shape(ctx, flash ? FLASH : palette.mid, [[-3, -5], [2, -5], [3, -3],
-      [4, -1], [3, 0], [-3, 0], [-4, -1], [-4, -3]]);
-    box(ctx, flash ? FLASH : palette.edge, -2, -2, 3, 1);
-    box(ctx, palette.mantle, 2, -1, 2, 1);
-    ctx.restore();
-  }
-
-  function shadeMask(ctx, side, reach, palette, alert) {
-    const face = side ? 4 : 0;
-    const opening = Math.round(reach * 4);
-    const eye = alert ? "#ffbf74" : "#eaf1b7";
-    const eyeShade = alert ? "#c76949" : "#a4b37c";
-    ctx.save();
-    ctx.translate(face, 0);
-    // A hinged bone mask splits open so the attack has a visible contact pose.
-    shape(ctx, "#211c26", [[-5, -15], [7, -15], [9, -10 + opening],
-      [3, -6 + opening], [-4, -7 + opening], [-6, -11]]);
-    shape(ctx, "#887268", [[-5, -10 + opening], [7, -9 + opening],
-      [3, -5 + opening], [-3, -6 + opening]]);
-    box(ctx, palette.mask, -2, -8 + opening, 5, 1);
-    if (opening > 1) {
-      shape(ctx, "#77433e", [[-3, -9 + opening], [5, -9 + opening],
-        [1, -7 + opening], [-2, -8 + opening]]);
-      box(ctx, palette.mask, 2, -10 + opening, 1, 2);
-    }
-    const mask = side
-      ? [[-4, -21], [3, -21], [9, -17], [8, -14], [5, -12], [2, -9], [-2, -12], [-5, -16]]
-      : [[-7, -17], [-5, -21], [-2, -22], [1, -20], [6, -21], [8, -16], [5, -12], [1, -10], [-3, -11]];
-    shape(ctx, palette.mantle, mask);
-    shape(ctx, palette.mask, [[-5, -17], [-3, -20], [0, -19], [5, -19],
-      [6, -16], [4, -14], [2, -15], [0, -13], [-3, -14]]);
-    box(ctx, "#fae6b7", -3, -19, 3, 1);
-    if (side) {
-      shape(ctx, "#28212a", [[0, -17], [7, -17], [7, -15], [3, -14], [0, -15]]);
-      box(ctx, eyeShade, 2, -16, 4, 1);
-      box(ctx, eye, 5, -16, 2, 1);
-      box(ctx, "#332a2e", 5, -12, 2, 1);
-    } else {
-      shape(ctx, "#28212a", [[-5, -17], [-1, -16], [0, -15], [-1, -14], [-5, -15]]);
-      shape(ctx, "#28212a", [[2, -16], [6, -17], [5, -14], [2, -14]]);
-      box(ctx, eyeShade, -5, -16, 3, 1);
-      box(ctx, eye, -4, -16, 1, 1);
-      box(ctx, eyeShade, 3, -16, 3, 1);
-      box(ctx, eye, 4, -16, 1, 1);
-      box(ctx, "#332a2e", 0, -12, 2, 1);
-    }
-    ctx.restore();
-  }
-
-  function drawSpitter(ctx, {stride, windup, reach, bright, back}) {
-    for (const side of [-1, 1]) {
-      const foot = side * (10 + stride * 2);
-      line(ctx, INK, 4, [[side * 5, -6], [foot, -2], [foot + 2, 0]]);
-      line(ctx, "#7b9b67", 2, [[side * 6, -7], [foot, -3], [foot + 1, -1]]);
-    }
-    oval(ctx, bright ? FLASH : ramp(ctx, -9, -21, 6, -3, ["#b6c77a", "#648258", "#304a42"]),
-      -2, -11, 13, 9, -.14, INK);
-    shape(ctx, "#405c46", [[-12, -14], [-7, -20], [3, -19], [10, -15], [0, -14], [-5, -10]]);
-    line(ctx, "#b0be78", .85, [[-10, -16], [-6, -18], [0, -18], [3, -16]]);
-    if (!back) {
-      const nose = 11 + reach * 3;
-      oval(ctx, windup || reach ? "#dcf5a5" : "#7eaa70", 5, -12, 5 + windup * 2, 6, .5, INK);
-      shape(ctx, "#243838", [[7, -14], [nose + 4, -12], [nose, -8], [7, -9]]);
-      box(ctx, "#e5f597", 8, -14, 2, 1);
-    }
-  }
-
-  function drawHexer(ctx, {windup, reach, bright, back}) {
-    const glow = windup + reach;
-    const shell = bright ? FLASH : "#786393";
-    shape(ctx, "#26212d", [[-12, -9], [-8, -24], [0, -33], [8, -25], [12, -9], [6, -6], [2, -9], [-4, -5]]);
-    shape(ctx, shell, [[-9, -10], [-5, -24], [0, -30], [7, -23], [9, -10], [4, -9], [1, -12], [-3, -8]]);
-    line(ctx, "#ac97c7", .85, [[-7, -17], [-3, -24], [0, -27]]);
-    shape(ctx, "#362c48", [[-6, -15], [0, -25], [5, -17], [4, -9], [0, -12]]);
-    oval(ctx, "#412f55", 8, -11, 4.6 + glow, 5.5 + glow, -.19, INK);
-    oval(ctx, glow > .35 ? "#f6caf1" : "#cf92d0", 8, -12, 2.2 + glow, 3 + glow, -.19);
-    if (!back) line(ctx, "#efb9dd", 1.1, [[-3, -21], [0, -19], [2, -21]]);
-  }
-
-  function drawArmoredFoe(ctx, {type, stride, reach, windup, bright, back, side}) {
-    const keeper = type === "keeper";
-    const sentinel = type === "glassSentinel";
-    const height = keeper || sentinel ? 8 : 0;
-    const plate = sentinel ? "#37565c" : keeper ? "#6b555b" : "#566b6a";
-    const face = sentinel ? "#8ec7bd" : keeper ? "#c19769" : "#99a99a";
-    const rim = sentinel ? "#c6ffdd" : keeper ? "#e5b174" : "#d0d3a5";
-    box(ctx, INK, -10 - stride * 2, -6, 7, 7);
-    box(ctx, INK, 4 + stride * 2, -6, 8, 7);
-    shape(ctx, INK, [[-15, -10], [-17, -20], [-9, -30 - height], [9, -30 - height], [17, -20], [15, -11], [8, -5], [-6, -5]]);
-    shape(ctx, bright ? FLASH : plate, [[-13, -12], [-15, -20], [-8, -28 - height], [8, -28 - height], [15, -20], [12, -11], [7, -7], [-6, -7]]);
-    line(ctx, face, 2, [[-12, -18], [-9, -24], [-5, -26 - height], [5, -26 - height], [11, -22]]);
-    shape(ctx, face, [[-7, -26 - height], [-4, -32 - height], [6, -32 - height], [9, -25 - height], [6, -22 - height], [-4, -22 - height]]);
-    if (keeper) shape(ctx, rim, [[-8, -31 - height], [-10, -37 - height], [-4, -34 - height], [1, -39 - height], [6, -34 - height], [11, -37 - height], [8, -31 - height]]);
-    if (sentinel) {
-      shape(ctx, rim, [[-8, -36], [0, -48], [9, -38], [5, -34], [-4, -34]]);
-      shape(ctx, face, [[0, -46], [0, -34], [5, -34], [8, -38]]);
-    }
-    if (!back) line(ctx, windup > .3 ? "#ffcc8b" : "#2c3438", 1.9, [[-4, -26 - height], [side ? 8 : 6, -26 - height]]);
-
-    const shieldX = (side ? 12 : 5) + reach * 4 - (back ? 14 : 0);
-    ctx.save();
-    ctx.translate(shieldX, -13 - height * .42);
-    shape(ctx, INK, [[-8, -9], [5, -10], [10, -5], [8, 4], [2, 10], [-7, 6]]);
-    shape(ctx, bright ? FLASH : face, [[-7, -8], [4, -8], [8, -4], [6, 3], [2, 8], [-6, 5]]);
-    line(ctx, rim, 1.05, [[-5, -5], [3, -6], [6, -4], [4, 3], [2, 5]]);
-    if (sentinel) shape(ctx, plate, [[0, -5], [4, 0], [0, 5], [-4, 0]]);
-    else box(ctx, plate, -.8, -2, 3, 3);
-    ctx.restore();
-  }
-
-  const TOWER_FORMS = {
-    spitter: drawSpitter, volleySpitter: drawSpitter, sapSower: drawSpitter,
-    hexer: drawHexer, mender: drawHexer, rootbinder: drawHexer,
-    warden: drawArmoredFoe, gateWarden: drawArmoredFoe,
-    stonebreaker: drawArmoredFoe, eliteStonebreaker: drawArmoredFoe,
-    keeper: drawArmoredFoe, glassSentinel: drawArmoredFoe
-  };
-
-  function drawEnemy(ctx, x, y, {angle = Math.PI / 2, moving = false, walk = 0, time = 0,
-      flash = 0, windup = 0, strike = 0, dead = 0, variant = 0, type = "shade",
-      bossPhase = 0, charging = false, exposed = false} = {}) {
-    if (dead >= 1) return;
-    const runner = type === "runner" || type === "twinRunner";
-    const palette = runner ? RUNNER_PALETTE : SHADE_PALETTES[variant] || SHADE_PALETTES[0];
-    const dx = Math.cos(angle);
-    const dy = Math.sin(angle);
-    const reach = Math.sin(Math.PI * clamp(strike));
-    const stride = moving ? Math.sin(walk * 0.47) : 0;
-    const bob = moving ? -Math.abs(stride) * 2 : Math.sin(time * 8 + variant) * 0.55;
-    const bright = flash > 0.18;
-    const back = dy < -0.58;
-    const side = Math.abs(dx) > 0.72;
-    const turn = dx < -0.3 ? -1 : 1;
-    const ripple = Math.round(reach * 2 + dead * 2);
-    const push = reach * 6 - windup * 3;
-    const crumple = Math.round(dead * 8);
-    const frontFoot = 5 + reach * 3;
-
-    ctx.save();
-    ctx.translate(Math.round(x), Math.round(y));
-    ctx.globalAlpha *= 1 - dead;
-    shadow(ctx, type === "keeper" || type === "glassSentinel" ? 20 : type === "warden" ? 17 : 13);
-    ctx.scale(turn, 1);
-    const drawForm = TOWER_FORMS[type];
-    if (drawForm) {
-      const hover = ["hexer", "mender", "rootbinder"].includes(type) ? 4 + Math.sin(time * 4 + variant) * 2.2 : 0;
-      ctx.translate(dx * push * turn, bob + dy * push + crumple - hover);
-      drawForm(ctx, {type, stride, windup, reach, bright, back, side});
-      if (type === "mender") {
-        line(ctx, "#b5f2b2", 2, [[-6, -30], [6, -30]]);
-        line(ctx, "#b5f2b2", 2, [[0, -36], [0, -24]]);
-      } else if (type === "sapSower") {
-        oval(ctx, "#dce885", 0, -28, 3, 3);
-      } else if (type === "eliteStonebreaker" || type === "volleySpitter") {
-        line(ctx, "#ffb76a", 2, [[-7, -28], [0, -33], [7, -28]]);
-      }
-      if (charging || exposed || bossPhase > 0) {
-        const cueHeight = type === "glassSentinel" ? 14 : 0;
-        line(ctx, exposed ? "#f8e9a8" : charging ? "#ffb469" : "#eab9a5", 2,
-          [[-9, -39 - cueHeight], [0, -43 - bossPhase - cueHeight], [9, -39 - cueHeight]]);
-      }
-      ctx.restore();
-      return;
-    }
-    if (runner) ctx.scale(1.18, .71);
-    shadeFoot(ctx, frontFoot - stride * 2, -stride * 2 + reach * dy * 3, palette, bright);
-    ctx.save();
-    ctx.translate(Math.round(dx * push * turn), Math.round(bob + dy * push + windup * 2) + crumple);
-    // The low hooked tail, two staggered ears and bone patch define the Shade in silhouette.
-    shape(ctx, "#141622", [[-8, -8], [-13, -8], [-16, -11], [-17, -11],
-      [-16, -7], [-12, -4], [-7, -4]]);
-    box(ctx, palette.edge, -15, -9, 2, 1);
-    shape(ctx, "#141622", [[-11, -5], [-13, -9], [-12, -16], [-10, -21],
-      [-11, -26 + crumple / 2], [-5, -24], [1, -25], [5, -24], [9, -28 + crumple / 2], [10, -23],
-      [12, -20], [14 + ripple, -15], [14 + ripple, -10], [11, -6], [6, -3], [-6, -3]]);
-    shape(ctx, bright ? IVORY : palette.mid, [[-10, -6], [-12, -9], [-11, -16], [-9, -20],
-      [-10, -24 + crumple / 2], [-5, -23], [1, -24], [6, -23], [9, -25 + crumple / 2], [9, -22],
-      [11, -20], [13 + ripple, -15], [13 + ripple, -11], [10, -7], [6, -4], [-6, -4]]);
-    shape(ctx, bright ? FLASH : palette.light, [[-11, -15], [-9, -21], [-9, -24],
-      [-5, -22], [-1, -23], [4, -23], [7, -22], [8, -24], [8, -20],
-      [11, -18], [10, -15], [7, -14], [2, -16], [-4, -14], [-8, -11], [-11, -10]]);
-    box(ctx, bright ? FLASH : palette.edge, -9, -20, 2, 2);
-    box(ctx, bright ? FLASH : palette.edge, -4, -23, 4, 1);
-    box(ctx, palette.light, -9, -8, 4, 1);
-    box(ctx, palette.light, 8, -7, 2, 1);
-    if (back) {
-      shape(ctx, palette.mantle, [[3, -21], [6, -23], [8, -20], [7, -17],
-        [4, -14], [2, -16], [4, -18]]);
-      box(ctx, palette.mask, 5, -20, 2, 1);
-      box(ctx, palette.edge, -4, -12, 5, 1);
-      box(ctx, palette.light, -5, -10, 3, 1);
-    } else {
-      shadeMask(ctx, side, reach, palette, windup > 0.16 || reach > 0.4);
-    }
-    ctx.restore();
-    shadeFoot(ctx, -5 + stride * 2, stride * 2 - reach * dy, palette, bright);
-    ctx.restore();
   }
 
   function ribbon(ctx, angleFrom, angleTo, radius, width, color) {
@@ -682,8 +686,25 @@ const sprites = (() => {
     ctx.restore();
   }
 
-  function drawSwing(ctx, x, y, {step, phase, angle, skill, kind, contact = WEAPON_MOVES[step].contact}) {
+  function drawSwing(ctx, x, y, { step, phase, angle, skill, kind, ranged, contact = WEAPON_MOVES[step]?.contact ?? 0.34 }) {
     if (skill) return;
+    if (ranged) {
+      const start = Math.max(0, contact - 0.10);
+      const end = contact + 0.20;
+      if (phase < start || phase >= end) return;
+      const fade = smooth((phase - start) / (contact - start)) * (1 - smooth((phase - contact) / 0.20));
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      const cx = x + dx * 20;
+      const cy = y - 14 + dy * 14;
+      const r = (kind === "dash" ? 8 : step === 2 ? 10 : 7) * (0.7 + 0.5 * clamp((phase - start) / (end - start)));
+      ctx.save();
+      ctx.globalAlpha *= fade;
+      oval(ctx, "rgba(138, 224, 255, 0.45)", cx, cy, r, r * 0.78, angle, "#d8f6ff");
+      oval(ctx, "#ffffff", cx, cy, r * 0.42, r * 0.35);
+      ctx.restore();
+      return;
+    }
     const start = Math.max(0, contact - (step === 4 ? .055 : .105));
     const end = contact + (step === 3 ? .23 : .24);
     if (phase < start || phase >= end) return;
@@ -695,7 +716,7 @@ const sprites = (() => {
     ctx.translate(x, y - 6.5);
     ctx.globalAlpha *= fade;
     if (step >= 3) {
-      const { jump } = attackMotion({step, phase, contact});
+      const { jump } = attackMotion({ step, phase, contact });
       drawVerticalTrail(ctx, angle, progress, phase >= contact, step === 4, jump);
     } else {
       const reverse = step === 1 ? -1 : 1;
@@ -718,7 +739,7 @@ const sprites = (() => {
     ctx.restore();
   }
 
-  return {drawPlayer, drawEnemy, drawSwing};
+  return { drawPlayer, drawSwing };
 })();
 
-export const { drawPlayer, drawEnemy, drawSwing } = sprites;
+export const { drawPlayer, drawSwing } = sprites;
