@@ -3,7 +3,9 @@ import test from "node:test";
 import { createGame } from "../src/game.ts";
 import * as originalTower from "../src/tower.ts";
 
-const mediumBestKey = "briar-stair-tower-v4-best-paladin-medium";
+const mediumBestKey = "briar-stair-tower-v5-best-paladin-medium";
+const v4BestKey = "briar-stair-tower-v4-best-paladin-medium";
+const v4WizardBestKey = "briar-stair-tower-v4-best-wizard-medium";
 const twentyFloorBestKey = "briar-stair-tower-v3-best-medium";
 const fifteenFloorBestKey = "briar-stair-tower-v2-best-medium";
 const legacyBestKey = "moss-and-mace-tower-v1-best";
@@ -74,7 +76,7 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
         get("outcome").hidden = !result;
         get("retry").hidden = view.mode === "won";
         get("score-summary").hidden = !result;
-        get("legacy-score-summary").hidden = !view.result.twentyFloorBest && !view.result.fifteenFloorBest && !view.result.legacyBest;
+        get("legacy-score-summary").hidden = !view.result.v4Best && !view.result.twentyFloorBest && !view.result.fifteenFloorBest && !view.result.legacyBest;
         get("selected-class").value = view.heroClass;
         get("selected-difficulty").value = view.difficulty;
         get("health-value").textContent = `${view.health} / ${view.maxHealth}`;
@@ -85,6 +87,7 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
         get("result-class").textContent = view.result.heroClass;
         get("result-difficulty").textContent = view.result.difficulty;
         get("result-best").textContent = view.result.best;
+        get("result-v4-best").textContent = view.result.v4Best;
         get("result-twenty-floor-best").textContent = view.result.twentyFloorBest;
         get("result-fifteen-floor-best").textContent = view.result.fifteenFloorBest;
         get("result-legacy-best").textContent = view.result.legacyBest;
@@ -156,7 +159,7 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
 }
 
 test("the tower waits for Continue, reveals score only on victory and keeps the best on replay", () => {
-  const storage = new Map([[legacyBestKey, "11000"], [fifteenFloorBestKey, "16050"], [twentyFloorBestKey, "21000"]]);
+  const storage = new Map([[legacyBestKey, "11000"], [fifteenFloorBestKey, "16050"], [twentyFloorBestKey, "21000"], [v4BestKey, "24500"]]);
   const { tick, step, click, get, picture } = game({ storage });
   const themes = ["moss-court", "flooded-cloister", "lantern-foundry", "glass-conservatory", "ashen-belfry"];
   for (let floor = 1; floor <= 25; floor++) {
@@ -181,6 +184,7 @@ test("the tower waits for Continue, reveals score only on victory and keeps the 
   assert.equal(get("result-best").textContent, "25,750");
   assert.equal(storage.get(mediumBestKey), "25750");
   assert.equal(get("legacy-score-summary").hidden, false);
+  assert.equal(get("result-v4-best").textContent, "24,500");
   assert.equal(get("result-twenty-floor-best").textContent, "21,000");
   assert.equal(get("result-fifteen-floor-best").textContent, "16,050");
   assert.equal(get("result-legacy-best").textContent, "11,000");
@@ -192,6 +196,7 @@ test("the tower waits for Continue, reveals score only on victory and keeps the 
   assert.equal(storage.get(legacyBestKey), "11000");
   assert.equal(storage.get(fifteenFloorBestKey), "16050");
   assert.equal(storage.get(twentyFloorBestKey), "21000");
+  assert.equal(storage.get(v4BestKey), "24500");
   assert.equal(storage.get(mediumBestKey), "25750");
 });
 
@@ -227,7 +232,7 @@ test("retry keeps difficulty and Reset waits for Start with the selected difficu
   tick(9, { attackHeld: true });
   assert.equal(get("result-difficulty").textContent, "Hard");
   assert.equal(get("result-fifteen-floor-best").textContent, "17,000");
-  assert.equal(storage.get("briar-stair-tower-v4-best-paladin-hard"), "1288");
+  assert.equal(storage.get("briar-stair-tower-v5-best-paladin-hard"), "1288");
   assert.equal(storage.get(mediumBestKey), "1030");
   assert.equal(storage.get(fifteenFloorBestKey), "15000");
 });
@@ -388,7 +393,7 @@ test("Continue readies both skills and scored retry banks each floor only once",
   combat.tick(3, { x: 0.01 });
   assert.equal(combat.get("outcome-title").textContent, "The Paladin fell");
   assert.equal(combat.get("result-difficulty").textContent, "Hard");
-  const key = "briar-stair-tower-v4-best-paladin-hard";
+  const key = "briar-stair-tower-v5-best-paladin-hard";
   assert.equal(combat.storage.get(key), "1288");
   assert.equal(combat.storage.has(mediumBestKey), false);
 
@@ -1174,11 +1179,13 @@ test("close-range melee overlap and soft forward-arc targeting hit adjacent and 
   assert.ok(Math.abs(diagWalk.picture.player.attack.angle + Math.PI / 4) < 0.05);
 });
 
-test("Wizard selection updates stats, HUD labels, separate v4 best scores, and hides Paladin legacy records", () => {
+test("Wizard selection updates stats, HUD labels, separate v5 best scores, shows v4Best, and hides v3/v2/v1 records", () => {
   const storage = new Map([
     [legacyBestKey, "11000"],
     [fifteenFloorBestKey, "16050"],
     [twentyFloorBestKey, "21000"],
+    [v4BestKey, "24500"],
+    [v4WizardBestKey, "19800"],
     [mediumBestKey, "25750"]
   ]);
   const combat = game({ autoStart: false, storage, hardSecondFloor: true });
@@ -1189,8 +1196,8 @@ test("Wizard selection updates stats, HUD labels, separate v4 best scores, and h
   combat.selectClass("wizard");
   assert.equal(combat.get("selected-class").value, "wizard");
   assert.equal(combat.get("health-value").textContent, "11 / 11");
-  assert.equal(combat.get("rush-label").textContent, "Cinder Thread");
-  assert.equal(combat.get("bell-label").textContent, "Frost Seal");
+  assert.equal(combat.get("rush-label").textContent, "Force Wall");
+  assert.equal(combat.get("bell-label").textContent, "Starfall");
 
   combat.click("start-game");
   combat.step();
@@ -1206,13 +1213,27 @@ test("Wizard selection updates stats, HUD labels, separate v4 best scores, and h
   assert.equal(combat.get("outcome-title").textContent, "The Wizard fell");
   assert.equal(combat.get("result-class").textContent, "Wizard");
   assert.equal(combat.get("result-difficulty").textContent, "Medium");
-  assert.equal(combat.storage.get("briar-stair-tower-v4-best-wizard-medium"), "1030");
+  assert.equal(combat.storage.get("briar-stair-tower-v5-best-wizard-medium"), "1030");
   assert.equal(combat.storage.get(mediumBestKey), "25750", "Paladin best stays separate");
-  // Legacy Paladin records must be hidden on Wizard result screens.
-  assert.equal(combat.get("legacy-score-summary").hidden, true);
+  // Wizard shows its own v4Best while hiding Paladin v3/v2/v1 records.
+  assert.equal(combat.get("legacy-score-summary").hidden, false);
+  assert.equal(combat.get("result-v4-best").textContent, "19,800");
   assert.equal(combat.get("result-twenty-floor-best").textContent, "");
   assert.equal(combat.get("result-fifteen-floor-best").textContent, "");
   assert.equal(combat.get("result-legacy-best").textContent, "");
+
+  // Without v4WizardBestKey, legacy summary stays hidden on Wizard result screens.
+  const noV4 = game({ heroClass: "wizard", hardSecondFloor: true, storage: new Map([
+    [legacyBestKey, "11000"],
+    [fifteenFloorBestKey, "16050"],
+    [twentyFloorBestKey, "21000"],
+    [v4BestKey, "24500"]
+  ]) });
+  noV4.tick(0.5, { attackHeld: true });
+  noV4.click("continue-floor");
+  noV4.tick(9, { x: 0.01 });
+  assert.equal(noV4.get("legacy-score-summary").hidden, true);
+  assert.equal(noV4.get("result-v4-best").textContent, "");
 
   // Retry restores Wizard floor entry; Reset returns to title keeping Wizard selected.
   combat.click("retry");
@@ -1241,7 +1262,7 @@ test("Wizard selection updates stats, HUD labels, separate v4 best scores, and h
   assert.ok(wizardWalk.picture.player.x > paladinWalk.picture.player.x + 2, "Wizard moves faster than Paladin");
 });
 
-test("Wizard basic 3-hit ranged combo hits distant targets in order and staggers charging bosses", () => {
+test("Wizard 4-hit homing orb combo fires 7, 8, twin 6, piercing 15, curves gently forward, and interrupts bosses", () => {
   const combat = game({ heroClass: "wizard", rushFixture(arena) {
     arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
     arena.enemyAttacks.bite.setup = 0;
@@ -1251,17 +1272,32 @@ test("Wizard basic 3-hit ranged combo hits distant targets in order and staggers
     ];
   } });
   const seen = [];
-  for (let frame = 0; frame < 75; frame++) {
+  for (let frame = 0; frame < 110; frame++) {
     combat.step({ attackHeld: true });
     for (const num of combat.picture.numbers) if (!seen.includes(num)) seen.push(num);
   }
-  assert.deepEqual(seen, ["8", "9", "15"], "3-hit ranged combo deals 8, 9, 15");
+  assert.deepEqual(seen, ["7", "8", "6", "15"], "4-hit ranged combo deals 7, 8, twin 6, piercing 15");
   assert.ok(combat.sounds.includes("bolt"));
+  assert.ok(combat.sounds.includes("orbFinisher"));
   assert.ok(combat.sounds.includes("boltImpact"));
-  // Non-piercing basic bolts hit the front enemy without hitting the second one behind it.
-  assert.equal(combat.picture.enemies[1].x, 345);
+  // Hit 4 (orbFinisher) pierces through both lined-up targets, knocking back the rear enemy too.
+  assert.ok(combat.picture.enemies[1].x > 345, "orbFinisher pierces through to rear target");
 
-  // Two basic bolts interrupt a boss heavy charge from range.
+  // Gentle forward-sector homing curves toward an off-axis enemy in front while ignoring one behind.
+  const homing = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 185, y: 158 },
+      { type: "target", x: 315, y: 132 }
+    ];
+  } });
+  homing.tick(0.55, { attackHeld: true });
+  const rearFoe = homing.picture.enemies.find(enemy => enemy.x < 211);
+  assert.equal(rearFoe.x, 185, "ignores enemy standing behind Wizard");
+  assert.ok(homing.picture.numbers.includes("7"), "homing orb curves toward off-axis forward enemy");
+
+  // Hit 4 finisher alone interrupts a charging boss from range.
   const bossFight = game({ heroClass: "wizard", rushFixture(arena) {
     arena.floors[0].phases = [{ moves: ["keeperCharge"] }];
     arena.floors[0].spawns = [{ type: "keeper", x: 315, y: 158 }];
@@ -1270,13 +1306,12 @@ test("Wizard basic 3-hit ranged combo hits distant targets in order and staggers
   bossFight.step({ x: 0.01 });
   bossFight.tick(0.65);
   assert.equal(bossFight.get("boss-charge").hidden, false);
-  bossFight.tick(0.85, { attackHeld: true });
+  bossFight.tick(1.05, { attackHeld: true });
   assert.equal(bossFight.get("boss-charge").hidden, true);
   assert.equal(bossFight.get("boss-status").textContent, "Staggered");
 });
 
-test("Wizard Dodge has grounded pose/afterimage parity and queues a directional Dash-Attack bolt on landing", () => {
-  // Dodge afterimages carry heroClass: "wizard", respect reduced motion, and fire dashBolt on fresh Attack press.
+test("Wizard Dodge has grounded pose/afterimage parity, fires homing dashBolt (10), cancels basic cast, and buffers across Starfall", () => {
   for (const timing of ["start", "mid"]) {
     const combat = game({ heroClass: "wizard", rushFixture(arena) {
       arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
@@ -1296,7 +1331,7 @@ test("Wizard Dodge has grounded pose/afterimage parity and queues a directional 
     assert.equal(combat.picture.player.attack, null, `${timing}: no cast during protected Dodge`);
     combat.tick(0.55);
     assert.ok(combat.sounds.includes("dashBolt"), `${timing}: plays dashBolt`);
-    assert.ok(combat.picture.numbers.includes("11"), `${timing}: dash bolt hits distant foe for 11`);
+    assert.ok(combat.picture.numbers.includes("10"), `${timing}: dash bolt hits distant foe for 10`);
   }
 
   // Holding Attack without a fresh press does NOT fire Dash-Attack bolt.
@@ -1320,7 +1355,7 @@ test("Wizard Dodge has grounded pose/afterimage parity and queues a directional 
   reduced.tick(0.08);
   assert.equal(reduced.picture.ghosts.length, 0);
 
-  // Mid-cast Dodge cancels basic Wizard cast immediately and buffers across Frost Seal.
+  // Mid-cast Dodge cancels basic Wizard cast immediately.
   const cancelCase = game({ heroClass: "wizard", rushFixture(arena) {
     arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
     arena.enemyAttacks.bite.setup = 0;
@@ -1332,197 +1367,43 @@ test("Wizard Dodge has grounded pose/afterimage parity and queues a directional 
   assert.equal(cancelCase.picture.player.attack, null);
   assert.ok(cancelCase.picture.player.dodge);
 
-  const frostBuffer = game({ heroClass: "wizard", rushFixture(arena) {
+  // Dodge buffers across Starfall without canceling Starfall.
+  const starfallBuffer = game({ heroClass: "wizard", rushFixture(arena) {
     arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
     arena.enemyAttacks.bite.setup = 0;
-    arena.floors[0].spawns = [{ type: "target", x: 245, y: 158 }];
+    arena.floors[0].spawns = [{ type: "target", x: 265, y: 158 }];
   } });
-  frostBuffer.step({ bellPressed: true });
-  frostBuffer.tick(0.36);
-  assert.equal(frostBuffer.picture.player.attack?.skillId, "frost");
-  frostBuffer.step({ dodgePressed: true, dodgeDirection: { x: 0, y: 1 } });
-  assert.equal(frostBuffer.picture.player.attack?.skillId, "frost", "Frost Seal is not canceled");
-  frostBuffer.tick(0.16);
-  assert.ok(frostBuffer.sounds.includes("frost"));
-  assert.ok(frostBuffer.sounds.includes("dodge"));
+  starfallBuffer.step({ bellPressed: true });
+  starfallBuffer.tick(0.32);
+  assert.equal(starfallBuffer.picture.player.attack?.skillId, "starfall");
+  starfallBuffer.step({ dodgePressed: true, dodgeDirection: { x: 0, y: 1 } });
+  assert.equal(starfallBuffer.picture.player.attack?.skillId, "starfall", "Starfall is not canceled");
+  starfallBuffer.tick(0.45);
+  assert.ok(starfallBuffer.sounds.includes("starfall"));
+  assert.ok(starfallBuffer.sounds.includes("starImpact"));
+  assert.ok(starfallBuffer.sounds.includes("dodge"));
 });
 
-test("Cinder Thread aims a narrow corridor, pierces lined-up foes with 3 staggered bolts, interrupts bosses, and has no Rush invincibility", () => {
-  // Aiming preview and touch independent aiming while walking east.
-  const combat = game({ heroClass: "wizard", rushFixture(arena) {
-    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
-    arena.enemyAttacks.bite.setup = 0;
-    arena.floors[0].spawns = [
-      { type: "target", x: 265, y: 158 },
-      { type: "target", x: 325, y: 158 },
-      { type: "target", x: 265, y: 185 }
-    ];
-  } });
-  combat.step({ rushPressed: true, rushHeld: true, rushReleased: false });
-  assert.equal(combat.picture.rushLane.width, 2 * originalTower.skills.cinder.halfWidth);
-  combat.step({ rushReleased: true });
-
-  let hits = 0;
-  for (let frame = 0; frame < 50; frame++) {
-    const before = combat.sounds.filter(s => s === "boltImpact").length;
-    combat.step();
-    const after = combat.sounds.filter(s => s === "boltImpact").length;
-    if (after > before) hits += after - before;
-  }
-  assert.equal(combat.sounds.filter(s => s === "cinder").length, 3, "3 staggered ember bolts fired");
-  // Both lined-up targets are hit 3 times (each bolt pierces both, 6 hits total), while off-lane foe is untouched.
-  assert.equal(hits, 6);
-  assert.equal(combat.picture.enemies[2].x, 265);
-  assert.notEqual(combat.get("rush-status").textContent, "Ready");
-
-  // Boss heavy-charge interrupt: 2 of the 3 Cinder Thread bolts stagger a charging boss.
-  const bossInterrupt = game({ heroClass: "wizard", rushFixture(arena) {
-    arena.floors[0].phases = [{ moves: ["keeperCharge"] }];
-    arena.floors[0].spawns = [{ type: "keeper", x: 320, y: 158 }];
-    arena.enemyTypes.keeper.speed = 0;
-  } });
-  bossInterrupt.step({ x: 0.01 });
-  bossInterrupt.tick(0.65);
-  assert.equal(bossInterrupt.get("boss-charge").hidden, false);
-  bossInterrupt.step({ rushPressed: true });
-  bossInterrupt.tick(0.55);
-  assert.equal(bossInterrupt.get("boss-charge").hidden, true);
-  assert.equal(bossInterrupt.get("boss-status").textContent, "Staggered");
-
-  // Cinder Thread does NOT grant Shield Rush invincibility.
-  const vulnerable = game({ heroClass: "wizard", rushFixture(arena) {
-    arena.enemyAttacks.hex.radius = 72;
-    arena.enemyTypes.caster = { health: 999, speed: 0, attacks: ["hex"] };
-    arena.floors[0].spawns = [{ type: "caster", x: 264, y: 158 }];
-  } });
-  vulnerable.step({ x: 0.01 });
-  for (let frame = 0; frame < 60 && !vulnerable.sounds.includes("lungeTell"); frame++) vulnerable.step();
-  for (let frame = 0; frame < 55; frame++) vulnerable.step();
-  vulnerable.step({ rushPressed: true });
-  for (let frame = 0; frame < 10 && !vulnerable.sounds.includes("hex"); frame++) vulnerable.step();
-  assert.ok(vulnerable.sounds.includes("hex"));
-  assert.equal(vulnerable.get("health-value").textContent, "73 / 90", "Wizard takes full hex damage during Cinder Thread");
-});
-
-test("Frost Seal slows ordinary enemies only while bosses remain slow-immune and take full damage and stagger", () => {
-  // Ordinary enemy: damaged, marked slowed, and visibly walks slower than an unslowed twin.
-  const makeWalkComparison = useFrost => {
-    const combat = game({ heroClass: "wizard", rushFixture(arena) {
-      arena.enemyTypes.walker = { health: 999, speed: 60, attacks: ["bite"] };
-      arena.enemyAttacks.bite.setup = 0;
-      arena.floors[0].spawns = [{ type: "walker", x: 260, y: 158 }];
-    } });
-    if (useFrost) combat.step({ bellPressed: true });
-    else combat.step({ x: 0.01 });
-    combat.tick(0.45);
-    const startX = combat.picture.enemies[0].x;
-    const slowedDuring = combat.picture.enemies[0].slowed;
-    combat.tick(0.8);
-    const moved = Math.abs(combat.picture.enemies[0].x - startX);
-    combat.tick(2.6);
-    const slowedAfter = combat.picture.enemies[0].slowed;
-    return { combat, moved, slowedDuring, slowedAfter };
-  };
-  const normal = makeWalkComparison(false);
-  const frosted = makeWalkComparison(true);
-  assert.ok(frosted.combat.sounds.includes("frost"));
-  assert.equal(frosted.slowedDuring, true, "ordinary enemy is visibly slowed");
-  assert.ok(frosted.moved < normal.moved * 0.65, `expected slowed movement (${frosted.moved}) < unslowed (${normal.moved})`);
-  assert.equal(frosted.slowedAfter, false, "Frost Seal slow expires after duration");
-
-  // Boss: slow-immune (slowed: false), takes full damage, and heavy charge is immediately staggered.
-  const bossCase = game({ heroClass: "wizard", rushFixture(arena) {
-    arena.floors[0].phases = [{ moves: ["rootBurst"] }];
-    arena.floors[0].spawns = [{ type: "rootbinder", x: 255, y: 158 }];
-    arena.enemyTypes.rootbinder.speed = 0;
-  } });
-  bossCase.step({ x: 0.01 });
-  bossCase.tick(0.65);
-  assert.equal(bossCase.get("boss-charge").hidden, false);
-  const hpBefore = bossCase.get("boss-health").value;
-  bossCase.step({ bellPressed: true });
-  bossCase.tick(0.35);
-  assert.equal(bossCase.picture.enemies[0].slowed, false, "boss is slow-immune");
-  assert.equal(bossCase.get("boss-health").value, hpBefore - originalTower.skills.frost.damage);
-  assert.equal(bossCase.get("boss-charge").hidden, true);
-  assert.equal(bossCase.get("boss-status").textContent, "Staggered");
-});
-
-test("Floor 25 Ashen Regent uses the ashen-belfry arena, summons Tier-5 retinue in phase 2, and wins on defeat", () => {
-  const combat = game({ heroClass: "wizard", rushFixture(arena) {
-    // Keep Floors 1-24 quick dummies, and restore the real Floor 25 Ashen Regent encounter with low HP for test speed.
-    arena.floors[24] = structuredClone(originalTower.floors[24]);
-    arena.enemyTypes.ashenRegent.health = 100;
-    arena.enemyTypes.ashenRegent.speed = 0;
-    arena.enemyTypes.belfryLancer.speed = 0;
-    arena.enemyTypes.mender.speed = 0;
-  } });
-  for (let floor = 0; floor < 24; floor++) {
-    combat.tick(0.55, { attackHeld: true });
-    combat.click("continue-floor");
-  }
-  combat.step();
-  assert.equal(combat.get("wave-label").textContent, "Floor 25 / 25");
-  assert.equal(combat.picture.theme, "ashen-belfry");
-  assert.equal(combat.get("boss-hud").hidden, false);
-  assert.equal(combat.picture.enemies[0].type, "ashenRegent");
-
-  // Push Ashen Regent below 66% threshold to enter phase 2 and summon mender + belfryLancer.
-  for (let i = 0; i < 6 && combat.picture.enemies[0].bossPhase === 0; i++) {
-    combat.tick(0.45, { attackHeld: true });
-  }
-  assert.ok(combat.picture.enemies.find(e => e.type === "ashenRegent").bossPhase >= 1);
-  assert.ok(combat.picture.enemies.some(e => e.type === "mender"));
-  assert.ok(combat.picture.enemies.some(e => e.type === "belfryLancer"));
-
-  // Finish off Ashen Regent and wait for summons to retreat -> Tower cleared!
-  for (let frame = 0; frame < 400 && combat.get("outcome").hidden; frame++) {
-    combat.step({ attackHeld: true });
-  }
-  assert.equal(combat.get("outcome-title").textContent, "Tower cleared");
-  assert.equal(combat.get("result-class").textContent, "Wizard");
-});
-
-test("Cinder Thread touch aim stays independent of movement, cancellation prevents firing, and Frost Seal radius matches its ring", () => {
-  const { reach, damage } = originalTower.skills.frost;
-  const groundY = 0.78;
-  const boundary = game({ heroClass: "wizard", rushFixture(arena) {
+test("Force Wall aims independently, cancels on pause/rotate, burns and slows ordinary foes only, primes Resonance, and lacks Rush i-frames", () => {
+  // Hold-and-aim preview width matches wallWidth and works independently of movement.
+  const preview = game({ heroClass: "wizard", rushFixture(arena) {
     arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
     arena.enemyAttacks.bite.setup = 0;
     arena.floors[0].spawns = [
-      { type: "target", x: 211 + reach - 0.1, y: 158 },
-      { type: "target", x: 211 - reach - 0.1, y: 158 },
-      { type: "target", x: 211, y: 158 + (reach - 0.1) * groundY },
-      { type: "target", x: 211, y: 158 - (reach + 0.1) * groundY }
-    ];
-  } });
-  const ring = { x: 211, y: 158, rx: reach, ry: reach * groundY };
-  boundary.step({ bellPressed: true });
-  boundary.tick(0.15);
-  assert.deepEqual(boundary.picture.rings, [ring]);
-  boundary.tick(0.20);
-  assert.deepEqual(boundary.picture.numbers, [String(damage), String(damage)]);
-
-  // Touch-drag aiming Cinder Thread north while walking east hits the northern target only.
-  const aim = game({ heroClass: "wizard", rushFixture(arena) {
-    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
-    arena.enemyAttacks.bite.setup = 0;
-    arena.floors[0].spawns = [
-      { type: "target", x: 227, y: 105 },
-      { type: "target", x: 300, y: 158 }
+      { type: "target", x: 211, y: 82 },
+      { type: "target", x: 320, y: 158 }
     ];
   } });
   const rushAim = { x: 0, y: -1 };
-  aim.step({ x: 1, rushPressed: true, rushHeld: true, rushReleased: false, rushAim });
-  aim.tick(0.15, { x: 1, rushHeld: true, rushAim });
-  assert.ok(aim.picture.player.x > 220, "Wizard keeps moving east while aiming north");
-  aim.step({ x: 1, rushReleased: true, rushAim });
-  aim.tick(0.55);
-  assert.equal(aim.sounds.filter(s => s === "cinder").length, 3);
-  assert.ok(aim.picture.enemies[0].y < 105, "northern target was pushed by Cinder Thread");
-  assert.equal(aim.picture.enemies[1].x, 300, "eastward target was untouched");
+  preview.step({ x: 1, rushPressed: true, rushHeld: true, rushReleased: false, rushAim });
+  assert.equal(preview.picture.rushLane.width, originalTower.skills.forceWall.wallWidth);
+  preview.tick(0.15, { x: 1, rushHeld: true, rushAim });
+  assert.ok(preview.picture.player.x > 220, "Wizard keeps moving east while aiming Force Wall north");
+  preview.step({ x: 1, rushReleased: true, rushAim });
+  preview.tick(0.20);
+  assert.equal(preview.sounds.filter(s => s === "forceWall").length, 1);
 
-  // Pausing or rotating cancels held Cinder Thread without firing on resume.
+  // Pausing or rotating cancels held Force Wall without deploying on resume.
   for (const action of ["pause", "rotate"]) {
     const canceled = game({ heroClass: "wizard", rushFixture(arena) {
       arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
@@ -1534,9 +1415,420 @@ test("Cinder Thread touch aim stays independent of movement, cancellation preven
     else { canceled.rotate(true); canceled.rotate(false); }
     canceled.step({ rushReleased: true, rushAim });
     canceled.tick(0.4);
-    assert.equal(canceled.sounds.filter(s => s === "cinder").length, 0, action);
+    assert.equal(canceled.sounds.filter(s => s === "forceWall").length, 0, action);
     assert.equal(canceled.get("rush-status").textContent, "Ready", action);
   }
+
+  // Multi-tick burn damage, slows ordinary enemy only, and primes Arcane Resonance.
+  const makeWalkComparison = useWall => {
+    const combat = game({ heroClass: "wizard", rushFixture(arena) {
+      arena.enemyTypes.walker = { health: 999, speed: 60, attacks: ["bite"] };
+      arena.enemyAttacks.bite.setup = 0;
+      arena.floors[0].spawns = [{ type: "walker", x: 315, y: 158 }];
+    } });
+    if (useWall) combat.step({ rushPressed: true });
+    else combat.step({ x: 0.01 });
+    combat.tick(0.25);
+    const startX = combat.picture.enemies[0].x;
+    const slowedDuring = combat.picture.enemies[0].slowed;
+    const resonantDuring = combat.picture.enemies[0].resonant;
+    let tickHits = 0;
+    for (let frame = 0; frame < 60; frame++) {
+      combat.step();
+      if (combat.picture.numbers.includes(String(originalTower.skills.forceWall.damage))) tickHits++;
+    }
+    const moved = Math.abs(combat.picture.enemies[0].x - startX);
+    return { combat, moved, slowedDuring, resonantDuring, tickHits };
+  };
+  const normal = makeWalkComparison(false);
+  const walled = makeWalkComparison(true);
+  assert.equal(walled.slowedDuring, true, "ordinary enemy is slowed by Force Wall");
+  assert.equal(walled.resonantDuring, true, "Force Wall primes Arcane Resonance");
+  assert.ok(walled.moved < normal.moved * 0.7, `expected slowed (${walled.moved}) < normal (${normal.moved})`);
+  assert.ok(walled.tickHits >= 2, "Force Wall deals multi-tick burn damage");
+
+  // Boss: slow-immune, resonant, and Force Wall contributes 1 interrupt hit (needs 1 more to stagger).
+  const bossCase = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].phases = [{ moves: ["keeperCharge"] }];
+    arena.floors[0].spawns = [{ type: "keeper", x: 308, y: 158 }];
+    arena.enemyTypes.keeper.speed = 0;
+  } });
+  bossCase.step({ x: 0.01 });
+  bossCase.tick(0.65);
+  assert.equal(bossCase.get("boss-charge").hidden, false);
+  bossCase.step({ rushPressed: true });
+  bossCase.tick(0.25);
+  assert.equal(bossCase.picture.enemies[0].slowed, false, "boss is slow-immune");
+  assert.equal(bossCase.picture.enemies[0].resonant, true, "boss is primed with Arcane Resonance");
+  assert.equal(bossCase.get("boss-charge").hidden, false, "single Force Wall hit alone does not break heavy charge");
+  bossCase.tick(0.55, { attackHeld: true });
+  assert.equal(bossCase.get("boss-charge").hidden, true, "Force Wall + 1 basic orb breaks heavy charge");
+  assert.equal(bossCase.get("boss-status").textContent, "Staggered");
+
+  // Force Wall does NOT grant Shield Rush invincibility.
+  const vulnerable = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyAttacks.hex.radius = 72;
+    arena.enemyTypes.caster = { health: 999, speed: 0, attacks: ["hex"] };
+    arena.floors[0].spawns = [{ type: "caster", x: 264, y: 158 }];
+  } });
+  vulnerable.step({ x: 0.01 });
+  for (let frame = 0; frame < 60 && !vulnerable.sounds.includes("lungeTell"); frame++) vulnerable.step();
+  for (let frame = 0; frame < 55; frame++) vulnerable.step();
+  vulnerable.step({ rushPressed: true });
+  for (let frame = 0; frame < 10 && !vulnerable.sounds.includes("hex"); frame++) vulnerable.step();
+  assert.ok(vulnerable.sounds.includes("hex"));
+  assert.equal(vulnerable.get("health-value").textContent, "73 / 90", "Wizard takes full hex damage during Force Wall");
+});
+
+test("Starfall grants 0.22s cast i-frames, auto-targets nearest enemy ahead, and shatters Force Wall for +16 synergy damage and guaranteed boss interrupt", () => {
+  // Cast i-frames block damage during the first 0.22s (update 13 at 60 Hz) and resume after (update 14).
+  for (const [updates, expectedHealth] of [[13, "90 / 90"], [14, "73 / 90"]]) {
+    const { get, step, sounds } = game({ heroClass: "wizard", rushFixture(arena) {
+      arena.enemyAttacks.hex.radius = 90;
+      arena.enemyTypes.caster = { health: 999, speed: 0, attacks: ["hex"] };
+      // Place caster well behind Wizard (> 62px fallback radius) so standalone Starfall targets ahead.
+      arena.floors[0].spawns = [{ type: "caster", x: 135, y: 158 }];
+    } });
+    step({ x: 0.01 });
+    for (let frame = 0; frame < 60 && !sounds.includes("lungeTell"); frame++) step();
+    assert.ok(sounds.includes("lungeTell"));
+    for (let frame = 0; frame < 62 - updates; frame++) step();
+    step({ bellPressed: true });
+    for (let frame = 1; frame < updates; frame++) step();
+    assert.ok(sounds.includes("hex"));
+    assert.equal(get("health-value").textContent, expectedHealth, `hex on Starfall update ${updates}`);
+  }
+
+  // Standalone Starfall auto-targets the nearest enemy ahead (not a farther one or one behind).
+  const standalone = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 170, y: 158 },
+      { type: "target", x: 295, y: 158 },
+      { type: "target", x: 380, y: 158 }
+    ];
+  } });
+  standalone.step({ bellPressed: true });
+  standalone.tick(0.55);
+  assert.equal(standalone.sounds.filter(s => s === "starImpact").length, 3, "3 meteors strike");
+  assert.ok(standalone.picture.numbers.includes(String(originalTower.skills.starfall.damage)));
+  const behindEnemy = standalone.picture.enemies.find(enemy => enemy.x < 211);
+  const middleEnemy = standalone.picture.enemies.find(enemy => enemy.x > 211 && enemy.x < 340);
+  const farEnemy = standalone.picture.enemies.find(enemy => enemy.x >= 340);
+  assert.equal(behindEnemy.x, 170, "enemy behind untouched");
+  assert.ok(middleEnemy.x > 295, "nearest enemy ahead struck and pushed");
+  assert.equal(farEnemy.x, 380, "far enemy outside meteor radius untouched");
+
+  // Synergy cast with active Force Wall locks onto the wall, shatters it for +16 shatterDamage, and guarantees boss interrupt.
+  const synergy = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].phases = [{ moves: ["keeperCharge"] }];
+    arena.floors[0].spawns = [{ type: "keeper", x: 308, y: 158 }];
+    arena.enemyTypes.keeper.speed = 0;
+  } });
+  synergy.step({ rushPressed: true });
+  synergy.tick(0.25);
+  // Start a heavy charge after Force Wall already ticked once (interruptHits reset to 0 on new windup).
+  synergy.tick(0.50);
+  assert.equal(synergy.get("boss-charge").hidden, false);
+  const hpBefore = synergy.get("boss-health").value;
+  synergy.step({ bellPressed: true });
+  synergy.tick(0.55);
+  assert.equal(synergy.get("boss-charge").hidden, true, "Starfall + Force Wall shatter guarantees interrupt");
+  assert.equal(synergy.get("boss-status").textContent, "Staggered");
+  const totalDamage = hpBefore - synergy.get("boss-health").value;
+  assert.ok(totalDamage >= 3 * originalTower.skills.starfall.damage + originalTower.skills.starfall.shatterDamage,
+    `expected shatter bonus damage (${totalDamage} >= ${3 * 11 + 16})`);
+});
+
+test("anti-kite enemies: Briar Leaper leaps, Aegis Knight wards frontal orbs only, Gloom Stalker blinks, Prism Sniper fires beams", () => {
+  // Briar Leaper executes leapSlam across range and lands near the player.
+  const leaper = game({ heroClass: "paladin", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "briarLeaper", x: 330, y: 158 }];
+    arena.enemyTypes.briarLeaper.speed = 0;
+  } });
+  leaper.step({ x: 0.01 });
+  leaper.tick(1.5);
+  assert.ok(leaper.sounds.includes("slam"), "Briar Leaper performs leapSlam");
+  assert.ok(leaper.picture.enemies[0].x < 245, "Briar Leaper landed near the player");
+
+  // Aegis Knight wards frontal basic ranged orb damage (0.25x, plays wardBlock).
+  const wardFront = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "aegisKnight", x: 310, y: 158 }];
+    arena.enemyTypes.aegisKnight.speed = 0;
+    arena.enemyAttacks.charge.setup = 0;
+    arena.enemyAttacks.lunge.setup = 0;
+  } });
+  wardFront.step({ x: 0.01 });
+  wardFront.tick(0.6);
+  wardFront.tick(0.6, { attackHeld: true });
+  assert.ok(wardFront.sounds.includes("wardBlock"), "frontal basic orb triggers wardBlock");
+  assert.ok(wardFront.picture.numbers.includes("2"), "7 * 0.25 rounds to 2 dmg");
+
+  // Flanking from behind bypasses Aegis Knight's ranged ward (attack during its west-facing charge windup).
+  const flank = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "aegisKnight", x: 245, y: 185 }];
+    arena.enemyTypes.aegisKnight.speed = 0;
+    arena.enemyAttacks.charge.windup = 2.0;
+    arena.enemyAttacks.lunge.setup = 0;
+  } });
+  flank.step({ x: 0.01 });
+  for (let frame = 0; frame < 60 && !flank.sounds.includes("lungeTell"); frame++) flank.step();
+  assert.ok(flank.sounds.includes("lungeTell"), "Knight locks facing west in charge windup");
+  // Move east past the Knight above its body so no collision occurs, then fire back into its flank.
+  flank.tick(0.75, { x: 1 });
+  flank.step({ x: -1, y: 0.35 });
+  flank.tick(0.55, { attackHeld: true });
+  assert.equal(flank.sounds.includes("wardBlock"), false, "flanking behind Aegis Knight bypasses rangedWard");
+  assert.ok(flank.picture.numbers.includes("7"), "rear orb deals full 7 dmg");
+
+  // Force Wall, Starfall, and Paladin melee bypass rangedWard.
+  const wallBypass = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "aegisKnight", x: 308, y: 158 }];
+    arena.enemyTypes.aegisKnight.speed = 0;
+    arena.enemyAttacks.charge.setup = 0;
+    arena.enemyAttacks.lunge.setup = 0;
+  } });
+  wallBypass.step({ x: 0.01 });
+  wallBypass.tick(0.6);
+  wallBypass.step({ rushPressed: true });
+  wallBypass.tick(0.25);
+  assert.equal(wallBypass.sounds.includes("wardBlock"), false, "Force Wall bypasses rangedWard");
+  assert.ok(wallBypass.picture.numbers.includes(String(originalTower.skills.forceWall.damage)));
+
+  const starBypass = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "aegisKnight", x: 300, y: 158 }];
+    arena.enemyTypes.aegisKnight.speed = 0;
+    arena.enemyAttacks.charge.setup = 0;
+    arena.enemyAttacks.lunge.setup = 0;
+  } });
+  starBypass.step({ x: 0.01 });
+  starBypass.tick(0.6);
+  starBypass.step({ bellPressed: true });
+  starBypass.tick(0.5);
+  assert.equal(starBypass.sounds.includes("wardBlock"), false, "Starfall bypasses rangedWard");
+  assert.ok(starBypass.picture.numbers.includes(String(originalTower.skills.starfall.damage)));
+
+  const paladinBypass = game({ heroClass: "paladin", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "aegisKnight", x: 240, y: 158 }];
+    arena.enemyTypes.aegisKnight.speed = 0;
+    arena.enemyAttacks.charge.setup = 0;
+    arena.enemyAttacks.lunge.setup = 0;
+  } });
+  paladinBypass.step({ x: 0.01 });
+  paladinBypass.tick(0.6);
+  paladinBypass.tick(0.25, { attackHeld: true });
+  assert.equal(paladinBypass.sounds.includes("wardBlock"), false, "Paladin melee never triggers rangedWard");
+  assert.ok(paladinBypass.picture.numbers.includes("4"), "Paladin melee uses frontalArmor (8 * 0.5 = 4)");
+
+  // Gloom Stalker executes telegraphed blinkStrike beside/behind the player.
+  const stalker = game({ heroClass: "paladin", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "gloomStalker", x: 340, y: 158 }];
+    arena.enemyTypes.gloomStalker.speed = 0;
+  } });
+  stalker.step({ x: 0.01 });
+  stalker.tick(1.5);
+  assert.ok(stalker.sounds.includes("blink"), "Gloom Stalker performs blinkStrike");
+  assert.ok(stalker.picture.enemies[0].x < 250, "Gloom Stalker blinked beside/behind player");
+
+  // Prism Sniper fires a fast long-range sniperBeam (sound: "beam").
+  const sniper = game({ heroClass: "paladin", rushFixture(arena) {
+    arena.floors[0].spawns = [{ type: "prismSniper", x: 380, y: 158 }];
+    arena.enemyTypes.prismSniper.speed = 0;
+  } });
+  sniper.step({ x: 0.01 });
+  sniper.tick(1.6);
+  assert.ok(sniper.sounds.includes("beam"), "Prism Sniper fires sniperBeam");
+});
+
+test("reworked unique bosses use signature attacks and boss-exclusive phase summons", () => {
+  // Floor 5 Gate Warden: wardenShockSlam + Phase 2 briarGuard summons.
+  const warden = game({ heroClass: "paladin", rushFixture(arena) {
+    arena.floors[0] = structuredClone(originalTower.floors[4]);
+    arena.enemyTypes.gateWarden.health = 100;
+    arena.enemyTypes.gateWarden.speed = 0;
+    arena.enemyTypes.briarGuard.speed = 0;
+    arena.floors[0].phases[0].moves = ["wardenShockSlam"];
+    arena.floors[0].spawns = [{ type: "gateWarden", x: 270, y: 158 }];
+  } });
+  warden.step({ x: 0.01 });
+  warden.tick(1.7);
+  assert.ok(warden.sounds.includes("shockwave"), "Gate Warden triggers wardenShockSlam");
+  warden.tick(0.4, { x: 1 });
+  warden.step({ bellPressed: true });
+  warden.tick(0.55);
+  for (let i = 0; i < 12 && warden.picture.enemies.find(e => e.type === "gateWarden").bossPhase === 0; i++) {
+    warden.tick(0.4, { x: 1, attackHeld: true });
+  }
+  assert.ok(warden.picture.enemies.some(e => e.type === "briarGuard"), "Gate Warden summons briarGuard in Phase 2");
+
+  // Floor 10 Rootbinder: rootSnareWave (chainMark) + sporeBulb (P2) & thornLasher (P3).
+  const root = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0] = structuredClone(originalTower.floors[9]);
+    arena.enemyTypes.rootbinder.health = 100;
+    arena.enemyTypes.rootbinder.speed = 0;
+    arena.enemyTypes.sporeBulb.speed = 0;
+    arena.enemyTypes.thornLasher.speed = 0;
+  } });
+  root.step({ x: 0.01 });
+  root.tick(2.4);
+  assert.ok(root.sounds.includes("hex"), "Rootbinder triggers rootSnareWave chainMark bursts");
+  for (let i = 0; i < 12 && !root.picture.enemies.some(e => e.type === "sporeBulb"); i++) {
+    root.tick(0.35, { attackHeld: true });
+  }
+  assert.ok(root.picture.enemies.some(e => e.type === "sporeBulb"), "Rootbinder summons sporeBulb in P2");
+  for (let i = 0; i < 14 && !root.picture.enemies.some(e => e.type === "thornLasher"); i++) {
+    root.tick(0.35, { attackHeld: true });
+  }
+  assert.ok(root.picture.enemies.some(e => e.type === "thornLasher"), "Rootbinder summons thornLasher in P3");
+
+  // Floor 15 Tower Keeper: furnaceCross (crossWave) + lanternWisp & cinderHound (P2).
+  const keeper = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0] = structuredClone(originalTower.floors[14]);
+    arena.enemyTypes.keeper.health = 100;
+    arena.enemyTypes.keeper.speed = 0;
+    arena.enemyTypes.lanternWisp.speed = 0;
+    arena.enemyTypes.cinderHound.speed = 0;
+    arena.floors[0].phases[0].moves = ["furnaceCross"];
+  } });
+  keeper.step({ x: 0.01 });
+  keeper.tick(1.8);
+  assert.ok(keeper.sounds.includes("beam"), "Tower Keeper triggers furnaceCross");
+  for (let i = 0; i < 12 && !keeper.picture.enemies.some(e => e.type === "lanternWisp"); i++) {
+    keeper.tick(0.35, { attackHeld: true });
+  }
+  assert.ok(keeper.picture.enemies.some(e => e.type === "lanternWisp"), "Keeper summons lanternWisp in P2");
+  assert.ok(keeper.picture.enemies.some(e => e.type === "cinderHound"), "Keeper summons cinderHound in P2");
+
+  // Floor 20 Glass Sentinel: prismBlink + mirrorShard (P2).
+  const sentinel = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0] = structuredClone(originalTower.floors[19]);
+    arena.enemyTypes.glassSentinel.health = 100;
+    arena.enemyTypes.glassSentinel.speed = 0;
+    arena.enemyTypes.mirrorShard.speed = 0;
+  } });
+  sentinel.step({ x: 0.01 });
+  sentinel.tick(1.6);
+  assert.ok(sentinel.sounds.includes("blink"), "Glass Sentinel triggers prismBlink");
+  for (let i = 0; i < 18 && !sentinel.picture.enemies.some(e => e.type === "mirrorShard"); i++) {
+    const boss = sentinel.picture.enemies.find(e => e.type === "glassSentinel");
+    const dx = Math.sign(boss.x - sentinel.picture.player.x);
+    const dy = Math.sign(boss.y - sentinel.picture.player.y);
+    if (dx || dy) sentinel.step({ x: dx, y: dy });
+    sentinel.tick(0.35, { attackHeld: true });
+  }
+  assert.ok(sentinel.picture.enemies.some(e => e.type === "mirrorShard"), "Glass Sentinel summons mirrorShard in P2");
+});
+
+test("Floor 25 Ashen Regent uses ashen-belfry, triggers bellTollRing, summons choirAcolyte & belfryShade in P2, and wins on defeat", () => {
+  const combat = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[24] = structuredClone(originalTower.floors[24]);
+    arena.enemyTypes.ashenRegent.health = 100;
+    arena.enemyTypes.ashenRegent.speed = 0;
+    arena.enemyTypes.choirAcolyte.speed = 0;
+    arena.enemyTypes.belfryShade.speed = 0;
+    arena.enemyTypes.emberHerald.speed = 0;
+  } });
+  for (let floor = 0; floor < 24; floor++) {
+    combat.tick(0.55, { attackHeld: true });
+    combat.click("continue-floor");
+  }
+  combat.step({ x: 0.01 });
+  assert.equal(combat.get("wave-label").textContent, "Floor 25 / 25");
+  assert.equal(combat.picture.theme, "ashen-belfry");
+  assert.equal(combat.get("boss-hud").hidden, false);
+  assert.equal(combat.picture.enemies[0].type, "ashenRegent");
+
+  combat.tick(1.7);
+  assert.ok(combat.sounds.includes("shockwave"), "Ashen Regent triggers bellTollRing");
+
+  // Push Ashen Regent below 66% threshold to enter phase 2 and summon choirAcolyte + belfryShade.
+  for (let i = 0; i < 12 && combat.picture.enemies.find(e => e.type === "ashenRegent").bossPhase === 0; i++) {
+    combat.tick(0.45, { attackHeld: true });
+  }
+  assert.ok(combat.picture.enemies.find(e => e.type === "ashenRegent").bossPhase >= 1);
+  assert.ok(combat.picture.enemies.some(e => e.type === "choirAcolyte"));
+  assert.ok(combat.picture.enemies.some(e => e.type === "belfryShade"));
+
+  // Finish off Ashen Regent and wait for summons to retreat -> Tower cleared!
+  for (let frame = 0; frame < 450 && combat.get("outcome").hidden; frame++) {
+    combat.step({ attackHeld: true });
+  }
+  assert.equal(combat.get("outcome-title").textContent, "Tower cleared");
+  assert.equal(combat.get("result-class").textContent, "Wizard");
+});
+
+test("dead-boss cleanup clears boss/summon projectiles, hazards, enemyWaves, and enemyChainMarks immediately", () => {
+  // Shockwave (enemyWaves) from Gate Warden clears when boss dies during summon retreat.
+  const waveCleanup = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0] = structuredClone(originalTower.floors[4]);
+    arena.enemyTypes.gateWarden.health = 14;
+    arena.enemyTypes.gateWarden.speed = 0;
+    delete arena.enemyTypes.gateWarden.frontalArmor;
+    arena.enemyTypes.briarGuard.speed = 0;
+    arena.floors[0].phases = [
+      { damageTaken: 1, moves: ["wardenShockSlam"] },
+      { threshold: 0.8, damageTaken: 1, moves: ["wardenShockSlam"], summons: [{ type: "briarGuard", x: 360, y: 185 }] }
+    ];
+    arena.floors[0].spawns = [{ type: "gateWarden", x: 310, y: 158 }];
+  } });
+  waveCleanup.step({ attackPressed: true, attackHeld: true });
+  for (let frame = 0; frame < 180 && !waveCleanup.sounds.includes("shockwave"); frame++) waveCleanup.step();
+  assert.ok(waveCleanup.sounds.includes("shockwave"));
+  // Kill boss while shockwave is expanding.
+  waveCleanup.step({ attackPressed: true, attackHeld: true });
+  waveCleanup.tick(1.0);
+  assert.equal(waveCleanup.get("health-value").textContent, "90 / 90", "dead boss shockwave cannot hit player");
+  assert.equal(waveCleanup.get("clear-panel").hidden, false);
+
+  // ChainMark (enemyChainMarks) from Rootbinder clears when boss dies during summon retreat.
+  const chainCleanup = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.floors[0] = structuredClone(originalTower.floors[9]);
+    arena.enemyTypes.rootbinder.health = 14;
+    arena.enemyTypes.rootbinder.speed = 0;
+    arena.enemyTypes.sporeBulb.speed = 0;
+    arena.enemyAttacks.sporeMend.setup = 0;
+    arena.floors[0].phases = [
+      { damageTaken: 1, moves: ["rootSnareWave"] },
+      { threshold: 0.8, damageTaken: 1, moves: ["rootSnareWave"], summons: [{ type: "sporeBulb", x: 360, y: 185 }] }
+    ];
+    arena.floors[0].spawns = [{ type: "rootbinder", x: 310, y: 158 }];
+  } });
+  chainCleanup.step({ attackPressed: true, attackHeld: true });
+  for (let frame = 0; frame < 180 && !chainCleanup.sounds.includes("hex"); frame++) chainCleanup.step();
+  const hpAfterFirst = chainCleanup.get("health-value").textContent;
+  chainCleanup.step({ attackPressed: true, attackHeld: true });
+  for (let frame = 0; frame < 60 && !chainCleanup.get("boss-hud").hidden; frame++) chainCleanup.step();
+  assert.equal(chainCleanup.get("boss-hud").hidden, true, "Rootbinder defeated");
+  const hexesAtDeath = chainCleanup.sounds.filter(s => s === "hex").length;
+  chainCleanup.tick(1.4);
+  assert.equal(chainCleanup.sounds.filter(s => s === "hex").length, hexesAtDeath, "remaining chainMarks cleared on boss death");
+  assert.equal(chainCleanup.get("health-value").textContent, hpAfterFirst);
+  assert.equal(chainCleanup.get("clear-panel").hidden, false);
+
+  // Summon hazard (ashHex from choirAcolyte) clears when boss dies.
+  const hazardCleanup = game({ heroClass: "wizard", rushFixture(arena) {
+    arena.enemyTypes.ashenRegent.health = 14;
+    arena.enemyTypes.ashenRegent.speed = 0;
+    delete arena.enemyTypes.ashenRegent.frontalArmor;
+    arena.enemyTypes.choirAcolyte.speed = 0;
+    arena.enemyTypes.choirAcolyte.attacks = ["ashHex"];
+    arena.floors[0].phases = [
+      { damageTaken: 1, moves: ["ashenVolley"] },
+      { threshold: 0.8, damageTaken: 1, moves: ["ashenVolley"], summons: [{ type: "choirAcolyte", x: 240, y: 112 }] }
+    ];
+    arena.floors[0].spawns = [{ type: "ashenRegent", x: 310, y: 158 }];
+  } });
+  hazardCleanup.step({ attackPressed: true, attackHeld: true });
+  for (let frame = 0; frame < 240 && !hazardCleanup.sounds.includes("hex"); frame++) hazardCleanup.step();
+  hazardCleanup.step({ attackPressed: true, attackHeld: true });
+  for (let frame = 0; frame < 60 && !hazardCleanup.get("boss-hud").hidden; frame++) hazardCleanup.step();
+  assert.equal(hazardCleanup.get("boss-hud").hidden, true, "Ashen Regent defeated");
+  const hurtsAtKill = hazardCleanup.sounds.filter(s => s === "hurt").length;
+  hazardCleanup.step({ x: 1 });
+  hazardCleanup.tick(1.0);
+  assert.equal(hazardCleanup.sounds.filter(s => s === "hurt").length, hurtsAtKill, "summon hazard cleared when boss dies");
+  assert.equal(hazardCleanup.get("clear-panel").hidden, false);
 });
 
 test("point-blank wall-pinned foes are hit by Wizard bolts and Tier-5 enemies execute their attacks", () => {
@@ -1549,7 +1841,7 @@ test("point-blank wall-pinned foes are hit by Wizard bolts and Tier-5 enemies ex
   wallBolt.tick(2.2, { x: 1 });
   wallBolt.step({ attackHeld: true });
   wallBolt.tick(0.25, { attackHeld: true });
-  assert.ok(wallBolt.picture.numbers.includes("8"), "point-blank wall-pinned enemy takes Wizard bolt damage");
+  assert.ok(wallBolt.picture.numbers.includes("7"), "point-blank wall-pinned enemy takes Wizard bolt damage");
 
   // Ash Caster deploys ashHex hazard and Belfry Lancer executes lanceThrust.
   const tier5 = game({ heroClass: "paladin", rushFixture(arena) {
@@ -1582,8 +1874,10 @@ test("title class preview syncs HUD health, Wizard bolts ignore foes behind and 
     ];
   } });
   behind.tick(0.95, { attackHeld: true });
-  assert.ok(behind.picture.enemies[0].x <= 197.21, "enemy behind Wizard is never knocked forward by East bolts");
-  assert.ok(behind.picture.enemies[1].x > 270, "forward target still receives the East combo bolts");
+  const rearTarget = behind.picture.enemies.find(enemy => enemy.x < 211);
+  const frontTarget = behind.picture.enemies.find(enemy => enemy.x > 211);
+  assert.ok(rearTarget.x <= 197.21, "enemy behind Wizard is never knocked forward by East bolts");
+  assert.ok(frontTarget.x > 270, "forward target still receives the East combo bolts");
 
   // Wizard ranged knockback stays strictly along the bolt's flight vector and does not grow with distance.
   const measurePush = distance => {
@@ -1602,7 +1896,7 @@ test("title class preview syncs HUD health, Wizard bolts ignore foes behind and 
   const nearPush = measurePush(55);
   const farPush = measurePush(154);
   assert.ok(Math.abs(nearPush.dx - farPush.dx) < 0.25, `ranged push should not scale with distance: near=${nearPush.dx}, far=${farPush.dx}`);
-  assert.ok(Math.abs(farPush.dy) < 0.01, `strafing after firing must not drift knockback off-axis, got dy=${farPush.dy}`);
+  assert.ok(Math.abs(farPush.dy) < 0.05, `strafing after firing must not drift knockback off-axis, got dy=${farPush.dy}`);
 
   // When a boss dies with summons retreating, the dead boss's own in-flight projectiles clear immediately.
   const deadBossShot = game({ heroClass: "wizard", rushFixture(arena) {

@@ -194,8 +194,103 @@ const EFFECTS = {
       { start: 0.018, length: 0.29, attack: 0.008, level: 0.075, pitchStart: 2340, pitchEnd: 2080, curve: 0.75, timbre: "crystal" }
     ]
   },
+  orbFinisher: {
+    variation: 0.045,
+    noise: [
+      { start: 0, length: 0.052, attack: 0.003, level: 0.30, pitchStart: 1950, pitchEnd: 4200, curve: 0.58, q: 1.55, crackle: 0.28 },
+      { start: 0.012, length: 0.195, attack: 0.014, level: 0.24, pitchStart: 1120, pitchEnd: 2950, curve: 0.68, q: 1.45, crackle: 0.20 }
+    ],
+    tones: [
+      { start: 0, length: 0.185, attack: 0.004, level: 0.24, pitchStart: 245, pitchEnd: 68, curve: 0.46, timbre: "thump" },
+      { start: 0.006, length: 0.22, attack: 0.010, level: 0.125, pitchStart: 860, pitchEnd: 1780, curve: 0.62, timbre: "crystal" },
+      { start: 0.022, length: 0.24, attack: 0.012, level: 0.078, pitchStart: 1720, pitchEnd: 1120, curve: 0.72, timbre: "crystal" }
+    ]
+  },
+  forceWall: {
+    variation: 0.05,
+    noise: [
+      { start: 0, length: 0.265, attack: 0.018, level: 0.34, pitchStart: 420, pitchEnd: 1680, curve: 0.62, q: 1.25, crackle: 0.42 },
+      { start: 0.012, length: 0.24, attack: 0.016, level: 0.24, pitchStart: 2400, pitchEnd: 4400, curve: 0.68, q: 1.55, crackle: 0.46 }
+    ],
+    tones: [
+      { start: 0, length: 0.20, attack: 0.008, level: 0.20, pitchStart: 185, pitchEnd: 66, curve: 0.5, timbre: "thump" },
+      { start: 0.008, length: 0.23, attack: 0.014, level: 0.115, pitchStart: 360, pitchEnd: 148, curve: 0.62, timbre: "flame" },
+      { start: 0.014, length: 0.21, attack: 0.010, level: 0.088, pitchStart: 940, pitchEnd: 620, curve: 0.7, timbre: "crystal" }
+    ]
+  },
+  starfall: {
+    variation: 0.03,
+    noise: [
+      { start: 0, length: 0.24, attack: 0.038, level: 0.14, pitchStart: 1800, pitchEnd: 4600, curve: 0.72, q: 1.8 }
+    ],
+    tones: [
+      { start: 0, length: 0.22, attack: 0.014, level: 0.095, pitchStart: 523.25, pitchEnd: 523.25, curve: 1, timbre: "chime" },
+      { start: 0.058, length: 0.25, attack: 0.016, level: 0.105, pitchStart: 784, pitchEnd: 784, curve: 1, timbre: "chime" },
+      { start: 0.115, length: 0.30, attack: 0.018, level: 0.092, pitchStart: 1046.5, pitchEnd: 1174.66, curve: 0.78, timbre: "crystal" }
+    ]
+  },
+  starImpact: {
+    variation: 0.045,
+    noise: [
+      { start: 0, length: 0.046, attack: 0.002, level: 0.42, pitchStart: 3800, pitchEnd: 1250, curve: 0.5, q: 1.25, crackle: 0.36 },
+      { start: 0.006, length: 0.22, attack: 0.008, level: 0.34, pitchStart: 960, pitchEnd: 280, curve: 0.62, q: 1.15 },
+      { start: 0.016, length: 0.26, attack: 0.012, level: 0.22, pitchStart: 2600, pitchEnd: 940, curve: 0.7, q: 1.5, crackle: 0.26 }
+    ],
+    tones: [
+      { start: 0, length: 0.25, attack: 0.003, level: 0.32, pitchStart: 165, pitchEnd: 44, curve: 0.42, timbre: "thump" },
+      { start: 0.006, length: 0.30, attack: 0.006, level: 0.105, pitchStart: 1480, pitchEnd: 1220, curve: 0.74, timbre: "crystal" },
+      { start: 0.014, length: 0.28, attack: 0.008, level: 0.082, pitchStart: 988, pitchEnd: 940, curve: 0.8, timbre: "chime" },
+      { start: 0.010, length: 0.22, attack: 0.005, level: 0.062, pitchStart: 2210, pitchEnd: 1960, curve: 0.72, timbre: "metallic" }
+    ]
+  },
 
   // Enemy tells, attacks & floor cues
+  blink: {
+    variation: 0.06,
+    noise: [
+      { start: 0, length: 0.088, attack: 0.005, level: 0.28, pitchStart: 3400, pitchEnd: 780, curve: 0.56, q: 1.65 },
+      { start: 0.016, length: 0.072, attack: 0.008, level: 0.20, pitchStart: 920, pitchEnd: 3900, curve: 0.62, q: 1.6 }
+    ],
+    tones: [
+      { start: 0, length: 0.095, attack: 0.004, level: 0.115, pitchStart: 1640, pitchEnd: 410, curve: 0.52, timbre: "crystal" },
+      { start: 0.006, length: 0.072, attack: 0.005, level: 0.068, pitchStart: 420, pitchEnd: 160, curve: 0.6, timbre: "warm" }
+    ]
+  },
+  shockwave: {
+    variation: 0.035,
+    noise: [
+      { start: 0, length: 0.048, attack: 0.002, level: 0.34, pitchStart: 1800, pitchEnd: 520, curve: 0.52, q: 1.15 },
+      { start: 0.010, length: 0.24, attack: 0.014, level: 0.26, pitchStart: 460, pitchEnd: 140, curve: 0.68, q: 1.0 }
+    ],
+    tones: [
+      { start: 0, length: 0.28, attack: 0.004, level: 0.30, pitchStart: 132, pitchEnd: 42, curve: 0.44, timbre: "thump" },
+      { start: 0.008, length: 0.36, attack: 0.008, level: 0.115, pitchStart: 330, pitchEnd: 312, curve: 0.82, timbre: "metallic" },
+      { start: 0.016, length: 0.29, attack: 0.010, level: 0.065, pitchStart: 662, pitchEnd: 640, curve: 0.82, timbre: "chime" }
+    ]
+  },
+  beam: {
+    variation: 0.04,
+    noise: [
+      { start: 0, length: 0.205, attack: 0.008, level: 0.28, pitchStart: 2600, pitchEnd: 4800, curve: 0.58, q: 1.75, crackle: 0.32 },
+      { start: 0.006, length: 0.185, attack: 0.010, level: 0.22, pitchStart: 920, pitchEnd: 1960, curve: 0.65, q: 1.45, crackle: 0.22 }
+    ],
+    tones: [
+      { start: 0, length: 0.195, attack: 0.005, level: 0.14, pitchStart: 1520, pitchEnd: 620, curve: 0.56, timbre: "crystal" },
+      { start: 0.006, length: 0.18, attack: 0.008, level: 0.11, pitchStart: 640, pitchEnd: 260, curve: 0.62, timbre: "flame" },
+      { start: 0, length: 0.115, attack: 0.004, level: 0.14, pitchStart: 280, pitchEnd: 98, curve: 0.48, timbre: "thump" }
+    ]
+  },
+  wardBlock: {
+    variation: 0.06,
+    noise: [
+      { start: 0, length: 0.036, attack: 0.001, level: 0.28, pitchStart: 4200, pitchEnd: 2400, curve: 0.5, q: 1.8 }
+    ],
+    tones: [
+      { start: 0, length: 0.11, attack: 0.002, level: 0.13, pitchStart: 1780, pitchEnd: 1680, curve: 0.72, timbre: "metallic" },
+      { start: 0.002, length: 0.135, attack: 0.003, level: 0.092, pitchStart: 2460, pitchEnd: 2120, curve: 0.68, timbre: "crystal" },
+      { start: 0, length: 0.058, attack: 0.002, level: 0.088, pitchStart: 520, pitchEnd: 280, curve: 0.5, timbre: "warm" }
+    ]
+  },
   shadeTell: {
     variation: 0.05,
     noise: [

@@ -5,7 +5,8 @@ import { classes, enemyAttacks } from "../src/tower.ts";
 
 test("every sound cue referenced by tower data and combat exists in audio.js", () => {
   const required = new Set([
-    "wave", "hurt", "shadeFall", "dodge", "rush", "bell", "cinder", "frost", "impact", "riseImpact", "boltImpact"
+    "wave", "hurt", "shadeFall", "dodge", "rush", "bell", "impact", "riseImpact", "boltImpact", "bolt", "dashBolt",
+    "orbFinisher", "forceWall", "starfall", "starImpact", "blink", "shockwave", "beam", "wardBlock"
   ]);
   for (const spec of Object.values(enemyAttacks)) {
     if (spec.sound) required.add(spec.sound);

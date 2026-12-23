@@ -34,20 +34,40 @@ test("each of the five themes contains five valid floors ending in a phased boss
     ["gateWarden", "rootbinder", "keeper", "glassSentinel", "ashenRegent"]);
 });
 
-test("every enemy type has a dedicated sprite renderer", () => {
-  for (const type of Object.keys(enemyTypes)) {
+test("every enemy type has a dedicated sprite renderer and boss summon rosters are unique", () => {
+  const allTypes = Object.keys(enemyTypes);
+  assert.equal(allTypes.length, 31);
+  for (const type of allTypes) {
     assert(enemySpriteTypes.includes(type), `missing sprite renderer for ${type}`);
+  }
+  const genericSummons = new Set(["mender", "stonebreaker", "belfryLancer"]);
+  const seenSummons = new Map();
+  const bossFloors = floors.filter(floor => floor.phases);
+  assert.equal(bossFloors.length, 5);
+  for (const floor of bossFloors) {
+    const boss = floor.spawns[0].type;
+    const summonTypes = new Set((floor.phases ?? []).flatMap(phase => (phase.summons ?? []).map(s => s.type)));
+    assert(summonTypes.size > 0, `expected phase summons for ${boss}`);
+    for (const summonType of summonTypes) {
+      assert(!genericSummons.has(summonType), `${boss} reuses generic summon ${summonType}`);
+      assert(!seenSummons.has(summonType), `summon ${summonType} shared between ${seenSummons.get(summonType)} and ${boss}`);
+      seenSummons.set(summonType, boss);
+    }
   }
 });
 
 test("all active skills share the same cooldown duration and valid class mappings", () => {
-  assert.equal(skills.rush.cooldown, skills.bell.cooldown);
-  assert.equal(skills.cinder.cooldown, skills.rush.cooldown);
-  assert.equal(skills.frost.cooldown, skills.bell.cooldown);
+  assert.equal(skills.rush.cooldown, 10);
+  assert.equal(skills.bell.cooldown, 10);
+  assert.equal(skills.forceWall.cooldown, 10);
+  assert.equal(skills.starfall.cooldown, 10);
+  assert(skills.starfall.iframeDuration > 0);
   assert.deepEqual(classes.paladin.skills, { rush: "rush", bell: "bell" });
-  assert.deepEqual(classes.wizard.skills, { rush: "cinder", bell: "frost" });
+  assert.deepEqual(classes.wizard.skills, { rush: "forceWall", bell: "starfall" });
   assert.equal(classes.paladin.attacks.length, 5);
-  assert.equal(classes.wizard.attacks.length, 3);
+  assert.equal(classes.wizard.attacks.length, 4);
+  assert.equal(classes.wizard.attacks[2].spread.length, 2);
+  assert.equal(classes.wizard.attacks[3].pierce, true);
   assert.equal(classes.wizard.dashAttack.ranged, true);
 });
 

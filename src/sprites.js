@@ -325,91 +325,465 @@ const sprites = (() => {
     ctx.restore();
   }
 
-  function wizardOrb(ctx, x, y, skillId, time) {
-    if (ghostMode) {
-      oval(ctx, WIZ_GHOST_LIGHT, x, y, 3.2, 3.2, 0, WIZ_GHOST_EDGE);
-      return;
+  function spellPalette(skillId) {
+    if (skillId === "forceWall") {
+      return {
+        glow: "#5ecbff",
+        core: "#d8f8ff",
+        halo: "rgba(94, 203, 255, 0.44)",
+        secondary: "rgba(56, 152, 255, 0.28)",
+        ribbon: "#3fa8ff"
+      };
     }
-    const pulse = Math.sin(time * 7) * 0.4;
-    const isCinder = skillId === "cinder";
-    const isFrost = skillId === "frost";
-    const halo = isCinder ? "rgba(255, 152, 74, 0.38)" : isFrost ? "rgba(130, 234, 255, 0.42)" : "rgba(132, 212, 255, 0.34)";
-    const core = isCinder ? "#ffaf5c" : isFrost ? "#a8f2ff" : "#8fd8ff";
-    oval(ctx, halo, x, y, 5.4 + pulse, 5.4 + pulse);
-    oval(ctx, core, x, y, 2.9 + pulse * 0.4, 2.9 + pulse * 0.4, 0, "#24344d");
-    oval(ctx, "#ffffff", x - 0.8, y - 0.8, 1.0, 0.9);
+    if (skillId === "starfall") {
+      return {
+        glow: "#ffd86b",
+        core: "#fff8cc",
+        halo: "rgba(255, 216, 107, 0.48)",
+        secondary: "rgba(255, 240, 170, 0.30)",
+        ribbon: "#e8a848"
+      };
+    }
+    return {
+      glow: "#8fd8ff",
+      core: "#d8f6ff",
+      halo: "rgba(143, 188, 255, 0.36)",
+      secondary: "rgba(156, 128, 255, 0.24)",
+      ribbon: "#7664cf"
+    };
   }
 
-  function wizardStaff(ctx, shoulderX, shoulderY, handX, handY, tipX, tipY, light, skillId, time) {
-    const shaftAngle = Math.atan2(tipY - handY, tipX - handX);
-    const buttX = handX - Math.cos(shaftAngle) * 7;
-    const buttY = handY - Math.sin(shaftAngle) * 7;
-    const elbowX = mix(shoulderX, handX, 0.5);
-    const elbowY = mix(shoulderY, handY, 0.5) + 1.5;
-    const arm = [[shoulderX, shoulderY], [elbowX, elbowY], [handX, handY]];
-    line(ctx, ghostMode ? ghostEdge() : INK, 4.8, arm);
-    line(ctx, robe(ctx, shoulderX - 2, shoulderY - 2, handX + 1, handY + 2, light), 3.2, arm);
-    line(ctx, ghostMode ? ghostEdge() : INK, 3.2, [[buttX, buttY], [tipX, tipY]]);
-    line(ctx, ghostMode ? ghostColors()[1] : "#9e7d52", 1.7, [[buttX, buttY], [tipX, tipY]]);
-    if (ghostMode) {
-      oval(ctx, WIZ_GHOST_LIGHT, tipX, tipY, 3.4, 3.4, 0, WIZ_GHOST_EDGE);
-      return;
-    }
-    const pulse = Math.sin(time * 9) * 0.5;
-    const isCinder = skillId === "cinder";
-    const isFrost = skillId === "frost";
-    const outer = isCinder ? "rgba(255, 142, 62, 0.45)" : isFrost ? "rgba(134, 236, 255, 0.50)" : "rgba(134, 212, 255, 0.36)";
-    const crystal = isCinder ? "#ff9e4a" : isFrost ? "#b6f4ff" : "#8edaff";
-    oval(ctx, outer, tipX, tipY, 5.5 + pulse, 5.5 + pulse);
+  function safeNum(value, fallback = 0) {
+    return Number.isFinite(value) ? value : fallback;
+  }
+
+  function safeRad(value) {
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  }
+
+  function safeOval(ctx, color, x, y, rx, ry, tilt = 0, outline = null) {
+    const rX = safeRad(rx);
+    const rY = safeRad(ry);
+    if (rX <= 0 || rY <= 0) return;
+    oval(ctx, color, safeNum(x), safeNum(y), rX, rY, safeNum(tilt), outline);
+  }
+
+  function wizardTome(ctx, x, y, angle, skillId, casting, time) {
+    const cx = safeNum(x);
+    const cy = safeNum(y);
+    const safeAngle = safeNum(angle, Math.PI / 2);
+    const safeTime = safeNum(time);
+    const isCasting = Boolean(casting);
+    const pal = spellPalette(skillId);
+    const pulse = 0.5 + 0.5 * Math.sin(safeTime * (isCasting ? 11 : 4.2));
+    const hover = Math.sin(safeTime * 4.4) * (isCasting ? 0.7 : 1.15);
+    const spread = isCasting ? 1.16 + pulse * 0.08 : 0.96 + Math.sin(safeTime * 3.0) * 0.035;
+    const tilt = isCasting
+      ? Math.max(-0.24, Math.min(0.24, Math.cos(safeAngle) * 0.16 + Math.sin(safeAngle) * 0.07))
+      : Math.sin(safeTime * 2.4) * 0.055;
+    const w = 8.4 * spread;
+    const wave = Math.sin(safeTime * (isCasting ? 10 : 5.2)) * (isCasting ? 2.1 : 1.3);
+    const wave2 = Math.cos(safeTime * (isCasting ? 8 : 4.2)) * 0.9;
+    const coverFill = ghostMode ? ghostColors()[2] : "#1f2648";
+    const coverShade = ghostMode ? ghostColors()[2] : "#2b3766";
+    const pageFill = ghostMode
+      ? ramp(ctx, -w, -3, w, 3, [ghostColors()[0], ghostColors()[1]])
+      : ramp(ctx, -w, -4, w, 4, ["#fff7e0", "#f0e1bf", "#fff9e8"]);
+    const pageEdge = ghostMode ? ghostColors()[2] : "#cbb58c";
+    const edgeColor = ghostMode ? ghostEdge() : INK;
+
     ctx.save();
-    ctx.translate(tipX, tipY);
-    ctx.rotate(shaftAngle);
-    shape(ctx, "#d8b16a", [[-3, -2.2], [1, -3.5], [1, 3.5], [-3, 2.2]], INK, 0.7);
-    shape(ctx, crystal, [[0, -3.2], [5.8, 0], [0, 3.2], [-2, 0]], INK, 0.8);
-    oval(ctx, "#ffffff", 1.4, -0.5, 1.3, 0.8);
+    ctx.translate(cx, cy + hover);
+    ctx.rotate(tilt);
+
+    // Ambient glow halo behind the open spellbook
+    if (!ghostMode) {
+      safeOval(ctx, pal.secondary, 0, -0.8, 12.2 * spread + (isCasting ? 3.5 + pulse * 1.8 : 0.7), 7.6 + (isCasting ? 2.5 + pulse * 1.2 : 0.5));
+      safeOval(ctx, pal.halo, 0, -0.4, 9.2 * spread + (isCasting ? 2.4 + pulse * 1.2 : 0.4), 5.4 + (isCasting ? 1.8 + pulse * 0.9 : 0.3));
+      if (skillId === "starfall" && isCasting) {
+        const starR = 11.5 + pulse * 2.6;
+        ctx.save();
+        ctx.strokeStyle = pal.core;
+        ctx.globalAlpha = 0.7 + pulse * 0.25;
+        ctx.lineWidth = 0.9;
+        for (let i = 0; i < 4; i++) {
+          const a = safeTime * 2.2 + (i * Math.PI) / 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 3.5, -1 + Math.sin(a) * 2.2);
+          ctx.lineTo(Math.cos(a) * starR, -1 + Math.sin(a) * starR * 0.6);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (skillId === "forceWall" && isCasting) {
+        for (let f = -1; f <= 1; f++) {
+          const fx = f * 4.8 + Math.sin(safeTime * 13 + f * 2) * 0.7;
+          const fh = 3.6 + (0.5 + 0.5 * Math.sin(safeTime * 16 + f * 1.7)) * 2.8;
+          shape(ctx, f === 0 ? pal.core : pal.glow,
+            [[fx - 1.3, -2.5], [fx, -2.5 - fh], [fx + 1.3, -2.5]]);
+        }
+      }
+    }
+
+    // Fluttering bookmark ribbon from the lower spine
+    shape(ctx, ghostMode ? ghostColors()[1] : pal.ribbon, [
+      [-0.7, 2.1], [0.8, 2.1],
+      [1.2 + wave * 0.55, 6.2 + wave2 * 0.4],
+      [0.3 + wave * 0.85, 8.8],
+      [-0.4 + wave * 0.62, 7.1],
+      [-1.1 + wave * 0.95, 9.2],
+      [-0.8 + wave * 0.45, 5.8]
+    ], edgeColor, 0.7);
+
+    // Dark indigo cover boards
+    shape(ctx, coverFill, [
+      [-w, 0.2], [-w * 0.72, -3.5], [0, -1.7], [0, 3.3], [-w * 0.85, 2.6]
+    ], edgeColor, 1.0);
+    shape(ctx, coverShade, [
+      [w, 0.2], [w * 0.72, -3.5], [0, -1.7], [0, 3.3], [w * 0.85, 2.6]
+    ], edgeColor, 1.0);
+
+    // Spine base cap
+    shape(ctx, ghostMode ? ghostColors()[2] : "#161c36", [
+      [-1.5, 1.9], [1.5, 1.9], [1.1, 3.7], [-1.1, 3.7]
+    ], edgeColor, 0.8);
+
+    // Gilt corner clasps
+    if (!ghostMode) {
+      const gilt = "#ecc472";
+      shape(ctx, gilt, [[-w, 0.2], [-w + 1.9, 0.5], [-w * 0.86, 2.6]]);
+      shape(ctx, gilt, [[w, 0.2], [w - 1.9, 0.5], [w * 0.86, 2.6]]);
+      shape(ctx, gilt, [[-w * 0.72, -3.5], [-w * 0.72 + 1.9, -3.0], [-w * 0.79, -1.8]]);
+      shape(ctx, gilt, [[w * 0.72, -3.5], [w * 0.72 - 1.9, -3.0], [w * 0.79, -1.8]]);
+    }
+
+    // Thick cream page stack edge beneath splayed leaves
+    shape(ctx, pageEdge, [
+      [-w * 0.88, 1.2], [0, 2.4], [w * 0.88, 1.2], [w * 0.85, 0.3], [0, 1.6], [-w * 0.85, 0.3]
+    ], edgeColor, 0.65);
+
+    // Splayed curved cream parchment pages
+    ctx.beginPath();
+    ctx.moveTo(0, -1.2);
+    ctx.quadraticCurveTo(-w * 0.38, -4.3, -w * 0.88, -1.6);
+    ctx.lineTo(-w * 0.90, 0.8);
+    ctx.quadraticCurveTo(-w * 0.42, -1.0, 0, 1.9);
+    ctx.quadraticCurveTo(w * 0.42, -1.0, w * 0.90, 0.8);
+    ctx.lineTo(w * 0.88, -1.6);
+    ctx.quadraticCurveTo(w * 0.38, -4.3, 0, -1.2);
+    ctx.closePath();
+    ctx.fillStyle = pageFill;
+    ctx.fill();
+    ctx.strokeStyle = edgeColor;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Subtle fluttering lifted leaf while casting
+    if (isCasting && !ghostMode) {
+      const flutter = Math.sin(safeTime * 14) * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -1.0);
+      ctx.quadraticCurveTo(w * 0.28, -5.2 - flutter, w * 0.62, -2.9 - flutter * 0.7);
+      ctx.lineTo(w * 0.56, -1.4);
+      ctx.quadraticCurveTo(w * 0.26, -3.1, 0, 0.8);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(255, 250, 232, 0.78)";
+      ctx.fill();
+    }
+
+    // Spine / gutter line and subtle script rows
+    line(ctx, ghostMode ? ghostEdge() : "#9d835c", 0.85, [[0, -1.2], [0, 2.0]]);
+    if (!ghostMode) {
+      for (let row = 0; row < 3; row++) {
+        const yOff = -1.6 + row * 1.05;
+        line(ctx, "rgba(92, 68, 52, 0.5)", 0.55, [[-w * 0.68, yOff + 0.2], [-w * 0.22, yOff - 0.15]]);
+        line(ctx, "rgba(92, 68, 52, 0.5)", 0.55, [[w * 0.22, yOff - 0.15], [w * 0.68, yOff + 0.2]]);
+      }
+      // Subtle center spell glow on the gutter
+      safeOval(ctx, pal.glow, 0, -0.5, isCasting ? 2.1 + pulse * 0.7 : 1.1, isCasting ? 1.5 + pulse * 0.5 : 0.8);
+    }
+
+    // Hovering glowing runes above the open pages
+    const runeCount = isCasting ? 3 : 2;
+    for (let i = 0; i < runeCount; i++) {
+      const phase = safeTime * (isCasting ? 4.4 : 2.3) + i * (TAU / runeCount);
+      const rx = Math.sin(phase) * (isCasting ? 5.6 : 4.1);
+      const ry = -4.8 - (i * 1.4 + Math.cos(phase * 1.3) * 1.2 + (isCasting ? 1.5 : 0));
+      const rSize = isCasting ? 1.55 + pulse * 0.35 : 1.05 + (i % 2) * 0.2;
+      if (ghostMode) {
+        safeOval(ctx, WIZ_GHOST_LIGHT, rx, ry, rSize, rSize);
+      } else {
+        safeOval(ctx, pal.halo, rx, ry, rSize * 2.0, rSize * 2.0);
+        shape(ctx, pal.glow, [
+          [rx, ry - rSize],
+          [rx + rSize * 0.75, ry],
+          [rx, ry + rSize],
+          [rx - rSize * 0.75, ry]
+        ]);
+        safeOval(ctx, pal.core, rx, ry, rSize * 0.45, rSize * 0.45);
+      }
+    }
+
     ctx.restore();
   }
 
-  function wizardStaffPose(dx, dy, attack, dodge, dashBurst) {
+  function wizardCastPose(dx, dy, attack, dodge, dashBurst, time) {
+    const safeTime = safeNum(time);
+    const burst = clamp(safeNum(dashBurst));
     const sideX = dy;
     const sideY = -dx;
-    const idleHandX = sideX * 8 + dx * 5;
-    const idleHandY = -12.5 + sideY * 2.5 + dy * 2;
-    const idleTipX = sideX * 13 + dx * 12;
-    const idleTipY = -25 + sideY * 4 + dy * 4;
+    const bob = Math.sin(safeTime * 4.5) * 0.85;
+    const rSh = [-sideX * 7.2 + dx * 1.2, -15.6 - sideY * 2.2 + dy * 1.0];
+    const lSh = [sideX * 7.2 + dx * 1.2, -15.6 + sideY * 2.2 + dy * 1.0];
+
+    const idleR = [-sideX * 8.4 + dx * 5.0, -11.4 - sideY * 1.8 + dy * 2.4 + bob * 0.55];
+    const idleL = [sideX * 10.6 + dx * 5.2, -13.9 + sideY * 2.2 + dy * 1.9 - bob * 0.65];
+    const idleTome = [sideX * 13.6 + dx * 4.8, -19.8 + sideY * 2.6 + dy * 1.6 + bob * 1.1];
+
     if (!attack && dodge) {
-      return [
-        mix(idleHandX, sideX * 5 - dx * 9, dashBurst),
-        mix(idleHandY, -10.5 + sideY * 2 - dy * 4, dashBurst),
-        mix(idleTipX, sideX * 9 - dx * 19, dashBurst),
-        mix(idleTipY, -16 + sideY * 3 - dy * 8, dashBurst)
-      ];
+      return {
+        rSh,
+        lSh,
+        rHand: [mix(idleR[0], -sideX * 8.6 - dx * 9.5, burst), mix(idleR[1], -11.8 - sideY * 1.8 - dy * 4.2, burst)],
+        lHand: [mix(idleL[0], sideX * 8.6 - dx * 9.5, burst), mix(idleL[1], -11.8 + sideY * 1.8 - dy * 4.2, burst)],
+        tome: [mix(idleTome[0], sideX * 11.2 - dx * 10.6, burst), mix(idleTome[1], -18.8 + sideY * 2.0 - dy * 3.8, burst)],
+        angle: safeNum(dodge.angle, Math.atan2(dy, dx)),
+        casting: false,
+        skillId: null,
+        castFlash: null,
+        rMode: "open",
+        lMode: "open"
+      };
     }
-    if (!attack) return [idleHandX, idleHandY, idleTipX, idleTipY];
-    const { phase, angle, skillId, step } = attack;
-    if (skillId === "frost") {
-      const lift = phase < 0.48 ? smooth(phase / 0.48) : 1 - smooth((phase - 0.48) / 0.24);
-      const slam = phase >= 0.48 ? smooth((phase - 0.48) / 0.16) * (1 - smooth((phase - 0.72) / 0.28)) : 0;
-      return [
-        dx * 8 + sideX * 3,
-        -15 - lift * 9 + slam * 8,
-        dx * 15 + sideX * 4,
-        -29 - lift * 11 + slam * 18
-      ];
+
+    if (!attack) {
+      return {
+        rSh,
+        lSh,
+        rHand: idleR,
+        lHand: idleL,
+        tome: idleTome,
+        angle: Math.atan2(dy, dx),
+        casting: false,
+        skillId: null,
+        castFlash: null,
+        rMode: "relaxed",
+        lMode: "open"
+      };
     }
-    const thrust = skillId === "cinder"
-      ? smooth(phase / 0.16) * (1 - smooth((phase - 0.72) / 0.28))
-      : Math.sin(Math.PI * clamp(phase / 0.75));
-    const sweepTwist = skillId === "cinder" ? 0 : (step === 1 ? -0.22 : step === 2 ? 0 : 0.22) * (1 - thrust);
-    const rx = Math.cos(angle + sweepTwist);
-    const ry = Math.sin(angle + sweepTwist);
-    const reach = skillId === "cinder" ? 24 : step === 2 ? 25 : 21;
-    return [
-      mix(idleHandX, rx * 11 + sideX * 3, thrust),
-      mix(idleHandY, -13 + ry * 7, thrust),
-      mix(idleTipX, rx * reach, thrust),
-      mix(idleTipY, -16 + ry * reach * 0.72, thrust)
+
+    const phase = clamp(safeNum(attack.phase));
+    const angle = safeNum(attack.angle, Math.atan2(dy, dx));
+    const skillId = attack.skillId ?? null;
+    const step = attack.step ?? 0;
+    const fwdX = Math.cos(angle);
+    const fwdY = Math.sin(angle);
+    const perpX = fwdY;
+    const perpY = -fwdX;
+
+    if (skillId === "forceWall") {
+      const push = smooth(phase / 0.18) * (1 - smooth((phase - 0.72) / 0.28));
+      const spread = mix(5.5, 11.4, smooth(phase / 0.28));
+      const reach = mix(6.0, 13.6, push);
+      return {
+        rSh,
+        lSh,
+        rHand: [fwdX * reach - perpX * spread, -13.2 + fwdY * reach * 0.72 - perpY * spread * 0.38],
+        lHand: [fwdX * reach + perpX * spread, -13.2 + fwdY * reach * 0.72 + perpY * spread * 0.38],
+        tome: [fwdX * mix(5.0, 10.6, push), -20.8 + fwdY * mix(1.6, 5.8, push) - push * 1.2],
+        angle,
+        casting: true,
+        skillId,
+        castFlash: null,
+        rMode: "open",
+        lMode: "open"
+      };
+    }
+
+    if (skillId === "starfall") {
+      const lift = smooth(phase / 0.22) * (1 - smooth((phase - 0.76) / 0.24));
+      return {
+        rSh,
+        lSh,
+        rHand: [-perpX * mix(7.6, 9.6, lift) + fwdX * 1.5, mix(-13.5, -27.8, lift)],
+        lHand: [perpX * mix(7.6, 9.6, lift) + fwdX * 1.5, mix(-13.5, -27.8, lift)],
+        tome: [fwdX * 1.4, mix(-24.5, -39.5, lift)],
+        angle,
+        casting: true,
+        skillId,
+        castFlash: null,
+        rMode: "open",
+        lMode: "open"
+      };
+    }
+
+    if (attack.kind === "dash") {
+      const snap = smooth(phase / 0.14) * (1 - smooth((phase - 0.62) / 0.38));
+      return {
+        rSh,
+        lSh,
+        rHand: [mix(-perpX * 6 + fwdX * 4, fwdX * 16.4 - perpX * 1.2, snap), mix(-12.5, -13.4 + fwdY * 11.4, snap)],
+        lHand: [mix(perpX * 8, perpX * 9.8 - fwdX * 4.5, snap), mix(-13.5, -12.6 - fwdY * 3.0, snap)],
+        tome: [perpX * 11.6 + fwdX * mix(3.2, 7.2, snap), -19.6 + fwdY * 2.8 - snap * 1.4],
+        angle,
+        casting: true,
+        skillId: null,
+        castFlash: null,
+        rMode: "open",
+        lMode: "relaxed"
+      };
+    }
+
+    const pulse = Math.sin(Math.PI * clamp(phase / 0.78));
+    if (step === 0) {
+      const rHand = [mix(-perpX * 7 + fwdX * 3.2, fwdX * 15.8 - perpX * 1.8, pulse), mix(-12.0, -13.2 + fwdY * 10.6, pulse)];
+      return {
+        rSh,
+        lSh,
+        rHand,
+        lHand: [perpX * 9.8 + fwdX * 3.8, -14.2 + perpY * 1.8 + fwdY * 2.0],
+        tome: [perpX * 12.2 + fwdX * 5.2, -20.2 + fwdY * 2.2 - pulse * 1.2],
+        angle,
+        casting: true,
+        skillId: null,
+        castFlash: pulse > 0.25 && phase < 0.72
+          ? { x: rHand[0] + fwdX * 3.6, y: rHand[1] + fwdY * 2.5, strength: pulse }
+          : null,
+        rMode: "open",
+        lMode: "open"
+      };
+    }
+
+    if (step === 1) {
+      const sweep = mix(-0.72, 0.56, smooth(phase / 0.55));
+      const sx = Math.cos(angle + sweep);
+      const sy = Math.sin(angle + sweep);
+      return {
+        rSh,
+        lSh,
+        rHand: [-perpX * mix(7.2, 9.6, pulse) - fwdX * mix(-2.0, 4.6, pulse), -12.4 - fwdY * pulse * 2.8],
+        lHand: [mix(perpX * 8.0 + fwdX * 3.0, sx * 15.4 + perpX * 1.5, pulse), mix(-13.0, -13.2 + sy * 10.4, pulse)],
+        tome: [perpX * 8.6 + fwdX * 8.2, -20.2 + fwdY * 2.6 - pulse * 1.2],
+        angle,
+        casting: true,
+        skillId: null,
+        castFlash: null,
+        rMode: "relaxed",
+        lMode: "flick"
+      };
+    }
+
+    if (step === 2) {
+      const flick = smooth(phase / 0.26) * (1 - smooth((phase - 0.70) / 0.30));
+      const wing = mix(6.5, 13.8, flick);
+      const fwd = mix(5.0, 8.6, flick);
+      return {
+        rSh,
+        lSh,
+        rHand: [-perpX * wing + fwdX * fwd, -13.6 + fwdY * 5.2 - perpY * wing * 0.34],
+        lHand: [perpX * wing + fwdX * fwd, -13.6 + fwdY * 5.2 + perpY * wing * 0.34],
+        tome: [fwdX * mix(6.0, 10.6, flick), -21.6 + fwdY * 3.0 - flick * 2.1],
+        angle,
+        casting: true,
+        skillId: null,
+        castFlash: null,
+        rMode: "flick",
+        lMode: "flick"
+      };
+    }
+
+    const press = smooth(phase / 0.22) * (1 - smooth((phase - 0.76) / 0.24));
+    const reach = mix(6.5, 14.5, press);
+    const gap = mix(4.5, 2.1, press);
+    return {
+      rSh,
+      lSh,
+      rHand: [fwdX * reach - perpX * gap, -13.2 + fwdY * mix(3.5, 9.6, press)],
+      lHand: [fwdX * reach + perpX * gap, -13.2 + fwdY * mix(3.5, 9.6, press)],
+      tome: [fwdX * mix(5.2, 11.4, press), -18.8 + fwdY * mix(2.5, 7.2, press)],
+      angle,
+      casting: true,
+      skillId: null,
+      castFlash: null,
+      rMode: "clasp",
+      lMode: "clasp"
+    };
+  }
+
+  function drawWizardArm(ctx, sh, hand, light, sideSign, angle, mode, castFlash) {
+    const sx = safeNum(sh[0]);
+    const sy = safeNum(sh[1]);
+    const hx = safeNum(hand[0]);
+    const hy = safeNum(hand[1]);
+    const edge = ghostMode ? ghostEdge() : INK;
+    const midX = mix(sx, hx, 0.48) + sideSign * 0.9;
+    const midY = mix(sy, hy, 0.48) + 1.8;
+    const dir = Math.atan2(hy - midY, hx - midX);
+    const nx = -Math.sin(dir);
+    const ny = Math.cos(dir);
+    const baseW = 2.0;
+    const cuffW = 2.75;
+    const cuffX = hx - Math.cos(dir) * 1.4;
+    const cuffY = hy - Math.sin(dir) * 1.4;
+
+    // Tapered battlemage sleeve with flared cuff
+    const sleeve = [
+      [sx + nx * baseW, sy + ny * baseW],
+      [midX + nx * 2.25, midY + ny * 2.25],
+      [cuffX + nx * cuffW, cuffY + ny * cuffW],
+      [cuffX - nx * cuffW, cuffY - ny * cuffW],
+      [midX - nx * 2.25, midY - ny * 2.25],
+      [sx - nx * baseW, sy - ny * baseW]
     ];
+    shape(ctx, robe(ctx, sx - 2, sy - 2, hx + 1, hy + 2, light), sleeve, edge, 0.95);
+
+    // Gold cuff band
+    if (!ghostMode) {
+      line(ctx, "#e6c178", 1.25, [
+        [cuffX + nx * (cuffW - 0.15), cuffY + ny * (cuffW - 0.15)],
+        [cuffX - nx * (cuffW - 0.15), cuffY - ny * (cuffW - 0.15)]
+      ]);
+    }
+
+    // Articulated caster hand
+    const palmDir = Number.isFinite(angle) && (mode === "open" || mode === "clasp") ? angle : dir;
+    const skin = ghostMode ? ghostColors()[0] : "#f5dfc7";
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(palmDir);
+    safeOval(ctx, skin, 0.4, 0, 1.9, 1.45, 0, edge);
+    if (mode === "open") {
+      line(ctx, edge, 0.75, [[1.7, -0.7], [2.9, -1.1]]);
+      line(ctx, edge, 0.75, [[1.9, 0], [3.2, 0]]);
+      line(ctx, edge, 0.75, [[1.7, 0.7], [2.8, 1.1]]);
+    } else if (mode === "flick") {
+      line(ctx, edge, 0.75, [[1.5, -0.9], [3.0, -1.7]]);
+      line(ctx, edge, 0.75, [[1.8, -0.1], [3.4, -0.2]]);
+      line(ctx, edge, 0.75, [[1.5, 0.9], [2.9, 1.5]]);
+    } else if (mode === "clasp") {
+      line(ctx, edge, 0.75, [[1.6, -0.45], [3.0, -0.2]]);
+      line(ctx, edge, 0.75, [[1.6, 0.45], [3.0, 0.2]]);
+    }
+    ctx.restore();
+
+    // Hit 1 right-hand palm cyan casting flash
+    if (castFlash && !ghostMode) {
+      const fx = safeNum(castFlash.x);
+      const fy = safeNum(castFlash.y);
+      const s = clamp(safeNum(castFlash.strength));
+      safeOval(ctx, "rgba(143, 216, 255, 0.52)", fx, fy, 4.6 + s * 2.2, 3.8 + s * 1.8, palmDir);
+      safeOval(ctx, "#d8f6ff", fx, fy, 2.3 + s * 1.0, 2.0 + s * 0.9, palmDir);
+      safeOval(ctx, "#ffffff", fx, fy, 1.1 + s * 0.5, 1.0 + s * 0.4, palmDir);
+    }
+  }
+
+  function wizardHands(ctx, dx, dy, attack, dodge, dashBurst, light, time, layer = "all") {
+    const pose = wizardCastPose(dx, dy, attack, dodge, dashBurst, time);
+    const drawBackSide = dx >= 0 ? "l" : "r";
+    const drawRight = layer === "all" || (layer === "back" ? drawBackSide === "r" : drawBackSide !== "r");
+    const drawLeft = layer === "all" || (layer === "back" ? drawBackSide === "l" : drawBackSide !== "l");
+    if (drawRight) drawWizardArm(ctx, pose.rSh, pose.rHand, light, -1, pose.angle, pose.rMode, pose.castFlash);
+    if (drawLeft) drawWizardArm(ctx, pose.lSh, pose.lHand, light, 1, pose.angle, pose.lMode, null);
   }
 
   const WEAPON_MOVES = [
@@ -473,8 +847,10 @@ const sprites = (() => {
     if (!attack) return { drive: 0, coil: 0, weight: 0, jump: 0 };
     const { phase, step } = attack;
     if (heroClass === "wizard") {
-      const recoil = attack.skillId === "cinder" ? Math.sin(Math.PI * phase) * 2.5
-        : Math.sin(Math.PI * clamp(phase / 0.7)) * 2.2;
+      const p = clamp(safeNum(phase));
+      const recoil = attack.skillId === "starfall" ? Math.sin(Math.PI * p) * 1.4
+        : attack.skillId === "forceWall" ? Math.sin(Math.PI * p) * 2.4
+        : Math.sin(Math.PI * clamp(p / 0.7)) * 2.2;
       return { drive: recoil, coil: recoil * 0.25, weight: recoil * 0.2, jump: 0 };
     }
     if (attack.skill === "rush") {
@@ -524,7 +900,7 @@ const sprites = (() => {
     const rushing = !isWizard && swing?.skill === "rush";
     const dashBurst = dashing
       ? smooth((dodge.phase ?? 0) / 0.16) * (1 - smooth(((dodge.phase ?? 0) - 0.68) / 0.32)) : 0;
-    const direction = swing ? swing.angle : dashing ? dodge.angle : Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+    const direction = swing ? safeNum(swing.angle, angle) : dashing ? safeNum(dodge.angle, angle) : Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
     const dx = Math.cos(direction);
     const dy = Math.sin(direction);
     const diagonally = Math.abs(dx) > 0.5 && Math.abs(dy) > 0.5;
@@ -580,20 +956,19 @@ const sprites = (() => {
       ctx.rotate(bodyTilt);
 
       if (isWizard) {
-        const orbX = dashing
-          ? mix(-dy * 10 + dx * 3, -dy * 6 - dx * 6, dashBurst)
-          : -dy * 10 + dx * 4 - recoilX * 2;
-        const orbY = dashing
-          ? mix(-14 + Math.sin(time * 5) * 1.2, -11.5 - dy * 2, dashBurst)
-          : -14 + Math.sin(time * 5) * 1.2 + dx * 3 + dy * 1.5 - brace * 3;
-        const [handX, handY, tipX, tipY] = wizardStaffPose(dx, dy, swing, dashing ? dodge : null, dashBurst);
-        const shoulderX = dy * 6.5 + dx * 1.5;
-        const shoulderY = -16.2 - dx * 2.5;
-        const orbBehind = dy < -0.55 || dx < -0.75;
-        const staffBehind = view === "back" ? tipY < -20 : dx > 0.75 && tipY < -20;
-        const skillId = swing?.skillId ?? null;
-        if (orbBehind) wizardOrb(ctx, orbX, orbY, skillId, time);
-        if (staffBehind) wizardStaff(ctx, shoulderX, shoulderY, handX, handY, tipX, tipY, light, skillId, time);
+        const castPose = wizardCastPose(dx, dy, swing, dashing ? dodge : null, dashBurst, time);
+        const isStarfall = castPose.skillId === "starfall";
+        const tomeBehind = view === "back"
+          ? !isStarfall
+          : view === "side" && !isStarfall && (dx < 0 ? castPose.tome[0] > 6 : castPose.tome[0] < -6);
+        const handsLayerBack = view === "back" ? "all" : view === "side" ? "back" : null;
+        const handsLayerFront = view === "back" ? null : view === "side" ? "front" : "all";
+        if (tomeBehind) {
+          wizardTome(ctx, castPose.tome[0], castPose.tome[1], castPose.angle, castPose.skillId, castPose.casting, time);
+        }
+        if (handsLayerBack) {
+          wizardHands(ctx, dx, dy, swing, dashing ? dodge : null, dashBurst, light, time, handsLayerBack);
+        }
         ctx.save();
         ctx.scale(turn, 1);
         wizardBody(ctx, view, light, dashBurst);
@@ -601,8 +976,12 @@ const sprites = (() => {
         wizardHead(ctx, view, (diagonally || view === "side" ? 1.4 : 0) + recoilX * turn * 1.2,
           light, stride * turn * 0.02 + recoilX * turn * 0.05, dashBurst);
         ctx.restore();
-        if (!staffBehind) wizardStaff(ctx, shoulderX, shoulderY, handX, handY, tipX, tipY, light, skillId, time);
-        if (!orbBehind) wizardOrb(ctx, orbX, orbY, skillId, time);
+        if (handsLayerFront) {
+          wizardHands(ctx, dx, dy, swing, dashing ? dodge : null, dashBurst, light, time, handsLayerFront);
+        }
+        if (!tomeBehind) {
+          wizardTome(ctx, castPose.tome[0], castPose.tome[1], castPose.angle, castPose.skillId, castPose.casting, time);
+        }
       } else {
         const shieldDrive = rushing ? 11 * Math.sin(Math.PI * swing.phase) : 0;
         const shieldX = dashing
@@ -689,19 +1068,108 @@ const sprites = (() => {
   function drawSwing(ctx, x, y, { step, phase, angle, skill, kind, ranged, contact = WEAPON_MOVES[step]?.contact ?? 0.34 }) {
     if (skill) return;
     if (ranged) {
-      const start = Math.max(0, contact - 0.10);
-      const end = contact + 0.20;
-      if (phase < start || phase >= end) return;
-      const fade = smooth((phase - start) / (contact - start)) * (1 - smooth((phase - contact) / 0.20));
-      const dx = Math.cos(angle);
-      const dy = Math.sin(angle);
-      const cx = x + dx * 20;
-      const cy = y - 14 + dy * 14;
-      const r = (kind === "dash" ? 8 : step === 2 ? 10 : 7) * (0.7 + 0.5 * clamp((phase - start) / (end - start)));
+      const safeX = safeNum(x);
+      const safeY = safeNum(y);
+      const safeAngle = safeNum(angle, Math.PI / 2);
+      const safePhase = clamp(safeNum(phase));
+      const safeContact = clamp(safeNum(contact, 0.34));
+      const isCrescent = step === 3 && kind !== "dash";
+      const start = Math.max(0, safeContact - (isCrescent ? 0.08 : 0.10));
+      const end = safeContact + (isCrescent ? 0.30 : 0.22);
+      if (safePhase < start || safePhase >= end) return;
+      const inSpan = Math.max(0.01, safeContact - start);
+      const outSpan = Math.max(0.01, end - safeContact);
+      const fade = smooth((safePhase - start) / inSpan) * (1 - smooth((safePhase - safeContact) / outSpan));
+      const progress = clamp((safePhase - start) / Math.max(0.01, end - start));
+      const dx = Math.cos(safeAngle);
+      const dy = Math.sin(safeAngle);
       ctx.save();
       ctx.globalAlpha *= fade;
-      oval(ctx, "rgba(138, 224, 255, 0.45)", cx, cy, r, r * 0.78, angle, "#d8f6ff");
-      oval(ctx, "#ffffff", cx, cy, r * 0.42, r * 0.35);
+      if (isCrescent) {
+        // Hit 4: vivid curved piercing crescent shockwave sweeping forward
+        const dist = 14 + progress * 24;
+        const scale = 0.78 + progress * 0.48;
+        ctx.translate(safeX + dx * dist, safeY - 14 + dy * dist * 0.74);
+        ctx.rotate(safeAngle);
+        ctx.scale(scale, scale);
+
+        // Outer cyan-blue aura crescent
+        ctx.beginPath();
+        ctx.moveTo(-6, -20);
+        ctx.quadraticCurveTo(18, 0, -6, 20);
+        ctx.quadraticCurveTo(4, 0, -6, -20);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(68, 186, 255, 0.56)";
+        ctx.fill();
+
+        // Mid vivid cyan crescent
+        ctx.beginPath();
+        ctx.moveTo(-3, -16.5);
+        ctx.quadraticCurveTo(15.5, 0, -3, 16.5);
+        ctx.quadraticCurveTo(5.5, 0, -3, -16.5);
+        ctx.closePath();
+        ctx.fillStyle = "#8fd8ff";
+        ctx.fill();
+
+        // Bright white inner core
+        ctx.beginPath();
+        ctx.moveTo(0, -11.5);
+        ctx.quadraticCurveTo(12.2, 0, 0, 11.5);
+        ctx.quadraticCurveTo(6.2, 0, 0, -11.5);
+        ctx.closePath();
+        ctx.fillStyle = "#f4fdff";
+        ctx.fill();
+
+        // Trailing arcane sparks
+        for (let i = 0; i < 6; i++) {
+          const frac = (i - 2.5) / 2.5;
+          const sx = -4 - (i % 3) * 4.5 - progress * 9;
+          const sy = frac * 14;
+          safeOval(ctx, i % 2 === 0 ? "#ffffff" : "#8fd8ff", sx, sy, Math.max(0.4, 1.5 - (i % 3) * 0.3), 0.7, 0);
+        }
+      } else {
+        // Hits 1–3 & Dash-Attack: hand-cast arcane muzzle ring/burst
+        const perpX = dy;
+        const perpY = -dx;
+        const isDash = kind === "dash";
+        const isTwin = !isDash && step === 2;
+        const lateral = isDash ? 0 : step === 0 ? -3.2 : step === 1 ? 3.2 : 0;
+        const cx = safeX + dx * (isDash ? 21 : 19) + perpX * lateral;
+        const cy = safeY - 13.5 + dy * (isDash ? 14 : 13) + perpY * lateral * 0.45;
+        const r = Math.max(0.5, (isDash ? 9.2 : isTwin ? 8.4 : 7.2) * (0.65 + 0.65 * progress));
+        const centers = isTwin
+          ? [[cx - perpX * 6.5, cy - perpY * 3.0], [cx + perpX * 6.5, cy + perpY * 3.0]]
+          : [[cx, cy]];
+        for (const [mx, my] of centers) {
+          ctx.save();
+          ctx.translate(mx, my);
+          ctx.rotate(safeAngle);
+          safeOval(ctx, "rgba(138, 224, 255, 0.34)", 0, 0, r * 0.72, r * 1.05);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 0.56, r * 0.92, 0, 0, TAU);
+          ctx.strokeStyle = "#8fd8ff";
+          ctx.lineWidth = isDash ? 2.2 : 1.7;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 0.38, r * 0.65, 0, 0, TAU);
+          ctx.strokeStyle = "#e8faff";
+          ctx.lineWidth = 1.0;
+          ctx.stroke();
+          // Radiating muzzle burst rays
+          const rays = isDash ? 6 : 4;
+          for (let i = 0; i < rays; i++) {
+            const ra = (i / rays) * TAU + progress * 0.6;
+            const r0 = r * 0.42;
+            const r1 = r * (1.05 + 0.25 * progress);
+            line(ctx, "#d8f6ff", 0.9, [
+              [Math.cos(ra) * r0 * 0.62, Math.sin(ra) * r0],
+              [Math.cos(ra) * r1 * 0.68, Math.sin(ra) * r1]
+            ]);
+          }
+          safeOval(ctx, "#ffffff", 0, 0, r * 0.24, r * 0.34);
+          ctx.restore();
+        }
+      }
       ctx.restore();
       return;
     }

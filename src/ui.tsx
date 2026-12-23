@@ -27,7 +27,7 @@ export interface UIView {
   fullscreenActive: boolean;
   clear: { title: string; copy: string };
   result: { title: string; copy: string; heroClass: string; difficulty: string; score: string; best: string;
-    twentyFloorBest: string; fifteenFloorBest: string; legacyBest: string; retry: string; replay: string };
+    v4Best: string; twentyFloorBest: string; fifteenFloorBest: string; legacyBest: string; retry: string; replay: string };
 }
 export interface UIHandlers {
   start(): void;
@@ -52,7 +52,7 @@ export const initialView: UIView = {
   notice: "", soundEnabled: true, audioUnlock: false, fullscreenAvailable: false, fullscreenActive: false,
   clear: { title: "", copy: "" },
   result: { title: "", copy: "", heroClass: "", difficulty: "", score: "", best: "",
-    twentyFloorBest: "", fifteenFloorBest: "", legacyBest: "",
+    v4Best: "", twentyFloorBest: "", fifteenFloorBest: "", legacyBest: "",
     retry: "Retry current floor", replay: "Play Again" }
 };
 
@@ -75,7 +75,7 @@ function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
   const bell = cooldown("bell");
   const style = (progress: number) => ({ "--cooldown-progress": progress } as React.CSSProperties);
   const boss = view.boss;
-  const hasLegacy = Boolean(view.result.twentyFloorBest || view.result.fifteenFloorBest || view.result.legacyBest);
+  const hasLegacy = Boolean(view.result.v4Best || view.result.twentyFloorBest || view.result.fifteenFloorBest || view.result.legacyBest);
   return <main className="playfield" id="playfield" aria-label="The Briar Stair tower">
     <div className="screen" id="screen" data-mode={view.mode} hidden={view.portrait}>
       <canvas id="arena" width="960" height="540" tabIndex={playing ? 0 : -1} aria-label={`The Briar Stair arena. ${hints.move} ${attackLabel}. ${rushLabel}. ${bellLabel}.`}>This game uses Canvas 2D.</canvas>
@@ -137,6 +137,7 @@ function App({ view, handlers }: { view: UIView; handlers: UIHandlers }) {
         <p id="result-meta"><span id="result-class">{view.result.heroClass}</span>{view.result.heroClass && view.result.difficulty ? " · " : ""}<span id="result-difficulty">{view.result.difficulty}</span></p>
         <dl className="score-summary" id="score-summary"><div><dt>Run score</dt><dd id="result-score">{view.result.score}</dd></div><div><dt>Personal best</dt><dd id="result-best">{view.result.best}</dd></div></dl>
         <dl className="score-summary" id="legacy-score-summary" hidden={!hasLegacy}>
+          <div><dt>v4 25-floor best</dt><dd id="result-v4-best">{view.result.v4Best}</dd></div>
           <div><dt>20-floor best</dt><dd id="result-twenty-floor-best">{view.result.twentyFloorBest}</dd></div>
           <div><dt>15-floor best</dt><dd id="result-fifteen-floor-best">{view.result.fifteenFloorBest}</dd></div>
           <div><dt>10-floor best</dt><dd id="result-legacy-best">{view.result.legacyBest}</dd></div>

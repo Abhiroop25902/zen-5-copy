@@ -44,15 +44,18 @@ function makeMockCtx() {
   return target;
 }
 
-test("all 18 enemy sprites render cleanly across idle, moving, windup, strike, boss, and slowed states", async () => {
+test("all 31 enemy sprites render cleanly across idle, moving, windup, strike, boss, slowed, resonant, and warded states", async () => {
   const { drawEnemy } = await import("../src/enemySprites.js");
-  for (const type of Object.keys(enemyTypes)) {
+  const allTypes = Object.keys(enemyTypes);
+  assert.equal(allTypes.length, 31);
+  for (const type of allTypes) {
     const ctx = makeMockCtx();
     for (const pose of [
       { angle: 0, moving: false, time: 0.5 },
       { angle: Math.PI, moving: true, walk: 3.1, time: 1.2, windup: 0.6 },
       { angle: -Math.PI / 2, moving: true, walk: 1.4, strike: 0.5, flash: 0.8 },
       { angle: Math.PI / 4, slowed: true, charging: true, bossPhase: 2 },
+      { angle: 0, resonant: true, warded: true, time: 1.7 },
       { angle: 0, exposed: true, dead: 0.5 }
     ]) {
       drawEnemy(ctx, 240, 150, { type, ...pose });
@@ -63,6 +66,7 @@ test("all 18 enemy sprites render cleanly across idle, moving, windup, strike, b
 
 test("both Paladin and Wizard player sprites and swings render cleanly across all combat and dodge poses", async () => {
   const { drawPlayer, drawSwing } = await import("../src/sprites.js");
+  assert.equal(classes.wizard.attacks.length, 4);
   for (const heroClass of Object.keys(classes)) {
     const ctx = makeMockCtx();
     const spec = classes[heroClass];
@@ -73,7 +77,11 @@ test("both Paladin and Wizard player sprites and swings render cleanly across al
     for (let step = 0; step < spec.attacks.length; step++) {
       const attack = { step, phase: spec.attacks[step].contact, angle: 0.3, contact: spec.attacks[step].contact, ranged: Boolean(spec.attacks[step].ranged) };
       drawPlayer(ctx, 211, 158, { heroClass, angle: 0.3, attack, time: 0.8 });
+      const beforeSwing = ctx.ops;
       drawSwing(ctx, 211, 158, attack);
+      if (heroClass === "wizard" && step === 3) {
+        assert(ctx.ops > beforeSwing, "expected draw ops for Wizard step 3 piercing shockwave crescent");
+      }
     }
     const dashAttack = { kind: "dash", step: 0, phase: spec.dashAttack.contact, angle: 0, contact: spec.dashAttack.contact, ranged: Boolean(spec.dashAttack.ranged) };
     drawPlayer(ctx, 211, 158, { heroClass, angle: 0, attack: dashAttack, time: 0.9 });

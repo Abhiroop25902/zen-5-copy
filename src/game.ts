@@ -14,10 +14,28 @@ type ImpactRing = ArenaPoint & { radius: number; age: number; duration: number; 
   fixedRadius?: boolean; angle?: number; lane?: number };
 type Afterimage = { heroClass: HeroClass; x: number; y: number; angle: number; phase: number; life: number; maxLife: number };
 type PlayerProjectile = {
-  x: number; y: number; originX: number; originY: number; angle: number; speed: number; left: number; radius: number; hitRadius: number;
+  x: number; y: number; originX: number; originY: number; angle: number; originAngle: number;
+  speed: number; left: number; radius: number; hitRadius: number;
   damage: number; push: number; stagger?: number; pause: number; impact: string; pierce: boolean;
-  interruptHits?: number; finisher: boolean; kind: "bolt" | "dashBolt" | "cinder";
+  interruptHits?: number; finisher: boolean; kind: "bolt" | "dashBolt" | "orbFinisher";
+  homingTurn: number; homingSector: number; trail: ArenaPoint[];
   skill?: Skill; skillId?: SkillId; step: number; hit: Set<any>;
+};
+type PlayerField = {
+  x: number; y: number; angle: number; width: number; depth: number;
+  lifetime: number; maxLife: number; tickTimer: number; firstTick: boolean;
+};
+type StarStrike = {
+  x: number; y: number; delay: number; telegraph: number; final: boolean;
+  radius: number; synergyWall: PlayerField | null;
+};
+type EnemyWave = {
+  x: number; y: number; radius: number; maxRadius: number; age: number; duration: number;
+  band: number; damage: number; color: string; owner: any; hit: boolean;
+};
+type EnemyChainMark = {
+  x: number; y: number; delay: number; telegraph: number; radius: number;
+  damage: number; color: string; owner: any; locked: boolean;
 };
 
 interface GameServices {
@@ -62,10 +80,10 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       advance: skills.rush.reach - skills.rush.shieldOffset, pause: 0.038, sound: "rush", impact: "riseImpact", finisher: true },
     bell: { ...skills.bell, id: "bell" as const, step: 2, wind: 0.24, contact: 0.57, advance: 0,
       pause: 0.060, sound: "drive", impact: "bell", finisher: true },
-    cinder: { ...skills.cinder, id: "cinder" as const, step: 0, wind: 0.06, contact: 1, advance: 0,
-      pause: 0.018, sound: "cinder", impact: "boltImpact", finisher: false },
-    frost: { ...skills.frost, id: "frost" as const, step: 2, wind: 0.18, contact: 0.52, advance: 0,
-      pause: 0.052, sound: "bolt", impact: "frost", finisher: true }
+    forceWall: { ...skills.forceWall, id: "forceWall" as const, step: 0, wind: 0.08, contact: 0.36, advance: 0,
+      pause: 0.022, sound: "forceWall", impact: "boltImpact", finisher: false },
+    starfall: { ...skills.starfall, id: "starfall" as const, step: 2, wind: 0.08, contact: 1, advance: 0,
+      pause: 0.045, sound: "starfall", impact: "starImpact", finisher: true }
   };
   let selectedHeroClass: HeroClass = "paladin";
   let selectedDifficulty: Difficulty = "medium";
@@ -88,7 +106,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     audioUnlock: false, fullscreenAvailable: Boolean(document.fullscreenEnabled && playfield.requestFullscreen),
     fullscreenActive: false, clear: { title: "", copy: "" },
     result: { title: "", copy: "", heroClass: "", difficulty: "", score: "", best: "",
-      twentyFloorBest: "", fifteenFloorBest: "", legacyBest: "", retry: "", replay: "" }
+      v4Best: "", twentyFloorBest: "", fifteenFloorBest: "", legacyBest: "", retry: "", replay: "" }
   };
   let hudDirty = true;
   const commit = () => {
@@ -109,7 +127,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   const landStep = 4;
   const clearHeal = 18;
   const legacyScoreKey = "moss-and-mace-tower-v1-best";
-  const bestScoreKey = (heroClass: HeroClass, difficulty: Difficulty) => `briar-stair-tower-v4-best-${heroClass}-${difficulty}`;
+  const bestScoreKey = (heroClass: HeroClass, difficulty: Difficulty) => `briar-stair-tower-v5-best-${heroClass}-${difficulty}`;
+  const v4ScoreKey = (heroClass: HeroClass, difficulty: Difficulty) => `briar-stair-tower-v4-best-${heroClass}-${difficulty}`;
   const approaches = [0, 0, -0.95, 0.95, -1.65, 1.65];
   const hurtDuration = 0.29;
   const enemyStrikeDuration = 0.18;
@@ -117,6 +136,10 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   const dodgeCurve = (u: number) => 0.72 * (1 - (1 - u) ** 2) + 0.28 * u;
   let player, enemies, boss, projectiles, hazards, particles, numbers;
   let playerProjectiles: PlayerProjectile[];
+  let playerFields: PlayerField[];
+  let starStrikes: StarStrike[];
+  let enemyWaves: EnemyWave[];
+  let enemyChainMarks: EnemyChainMark[];
   let rings: ImpactRing[];
   let afterimages: Afterimage[];
   let engaged: boolean;
@@ -154,17 +177,17 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function makeEnemy({ type, x, y }, index: number, phases?: Phase[], leader?) {
-    const { health: baseHealth, speed, attacks, frontalArmor } = enemyTypes[type];
+    const { health: baseHealth, speed, attacks, frontalArmor, rangedWard } = enemyTypes[type];
     const health = scaledEnemyHealth(baseHealth, run.difficulty, run.floor);
     const moves = phases?.[0]?.moves ?? attacks;
     return {
-      type, x, y, health, maxHealth: health, speed: speed * randomBetween(0.94, 1.06), moves, frontalArmor,
+      type, x, y, health, maxHealth: health, speed: speed * randomBetween(0.94, 1.06), moves, frontalArmor, rangedWard,
       angle: Math.atan2((player.y - y) / groundY, player.x - x), variant: (index + run.floor) % 3,
       walk: 0, moving: false, windup: 0, strike: 0, stun: 0, flash: 0, vx: 0, vy: 0, dead: 0,
       cooldown: 0.48 + index * 0.24, moveIndex: 0, attackType: moves[0],
       decision: randomBetween(0.16, 0.40), approach: 0, phases, leader,
       phaseIndex: 0, lowestHealth: health, interruptHits: 0, exposed: 0, healUses: 0, retreat: 0,
-      slow: 0, slowFactor: 1
+      slow: 0, slowFactor: 1, resonance: 0, leap: null, blinkTarget: null
     };
   }
 
@@ -204,6 +227,10 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     lastTimestamp = undefined;
     projectiles = [];
     playerProjectiles = [];
+    playerFields = [];
+    starStrikes = [];
+    enemyWaves = [];
+    enemyChainMarks = [];
     hazards = [];
     rings = [];
     afterimages = [];
@@ -282,6 +309,10 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     player.dodge = null;
     projectiles = [];
     playerProjectiles = [];
+    playerFields = [];
+    starStrikes = [];
+    enemyWaves = [];
+    enemyChainMarks = [];
     hazards = [];
     afterimages = [];
     hud.notice = "";
@@ -294,12 +325,15 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     const key = bestScoreKey(run.heroClass, run.difficulty);
     const memKey = `${run.heroClass}:${run.difficulty}`;
     let bestScore = bestScores[memKey] ?? 0;
+    let v4Best = "";
     let twentyFloorBest = "";
     let fifteenFloorBest = "";
     let legacyBest = "";
     try {
       const stored = Number(storage.getItem(key));
       if (Number.isSafeInteger(stored)) bestScore = Math.max(bestScore, stored);
+      const v4 = Number(storage.getItem(v4ScoreKey(run.heroClass, run.difficulty)));
+      if (Number.isSafeInteger(v4) && v4 > 0) v4Best = v4.toLocaleString();
       if (run.heroClass === "paladin") {
         const v3 = Number(storage.getItem(`briar-stair-tower-v3-best-${run.difficulty}`));
         if (Number.isSafeInteger(v3) && v3 > 0) twentyFloorBest = v3.toLocaleString();
@@ -327,7 +361,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       copy: `${won ? `${floors.length} floors cleared` : `Defeated on Floor ${run.floor + 1}`}${newBest ? " · New personal best" : ""}`,
       heroClass: classLabel, difficulty: difficulties[run.difficulty].label,
       score: run.score.toLocaleString(), best: bestScore.toLocaleString(),
-      twentyFloorBest, fifteenFloorBest, legacyBest,
+      v4Best, twentyFloorBest, fifteenFloorBest, legacyBest,
       retry: `Retry Floor ${run.floor + 1}`, replay: won ? "Play Again" : "Reset to Floor 1"
     };
     updateHud();
@@ -394,8 +428,10 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       hurt: ["#fff0c9", "#f79a65", "#c55242"],
       shade: ["#989a8b", "#686977", "#444152"],
       arcane: ["#ffffff", "#b8f0ff", "#6db6ff"],
-      cinder: ["#fff6c2", "#ffb454", "#e86838"],
-      frost: ["#ffffff", "#c2f5ff", "#6ed0f5"]
+      forceWall: ["#e2fbff", "#6cd6ff", "#2e7bff"],
+      starfall: ["#fffbe0", "#ffd972", "#8fdfff"],
+      ward: ["#e8faff", "#8cd4ec", "#4f7fa0"],
+      blink: ["#f0d8ff", "#a776d8", "#4e3472"]
     };
     const colors = palettes[kind] ?? palettes.hit;
     for (let i = 0; i < count; i++) {
@@ -478,7 +514,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function hitEnemy(attack, spec, enemy, angle, armored) {
-    const finisher = Boolean(spec.finisher ?? (attack.skill ? attack.skillId !== "cinder" : attack.step >= riseStep));
+    const finisher = Boolean(spec.finisher ?? (attack.skill ? attack.skillId !== "forceWall" : attack.step >= riseStep));
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const exposure = enemy.exposed > 0 ? bossRules.bonusDamage : 1;
@@ -489,10 +525,15 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         phaseDamage = phase.damageTaken ?? 1;
       }
     }
-    const base = spec.damage * (armored ? enemy.frontalArmor : 1) * exposure * phaseDamage;
+    const bypassWard = attack.skillId === "forceWall" || attack.skillId === "starfall";
+    const warded = Boolean(attack.ranged && !bypassWard && enemy.rangedWard && enemy.exposed === 0 && enemy.stun <= 0
+      && frontalArmorForAngle(enemy, angle));
+    const armorMult = warded ? enemy.rangedWard : (armored && !bypassWard ? enemy.frontalArmor : 1);
+    const base = spec.damage * armorMult * exposure * phaseDamage;
     const { damage, critical } = resolveDamage(base, playerStats, combatRandom());
     enemy.health = Math.max(0, enemy.health - damage);
     enemy.flash = 0.115;
+    if (warded) arenaAudio.play("wardBlock");
     if (enemy.phases) {
       enemy.lowestHealth = Math.min(enemy.lowestHealth, enemy.health);
       if (enemy.windup > 0 && enemyAttacks[enemy.attackType].heavy) {
@@ -501,30 +542,35 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         if (enemy.interruptHits >= bossRules.interruptHits && enemy.health > 0) {
           enemy.windup = 0;
           enemy.charge = null;
+          enemy.leap = null;
+          enemy.blinkTarget = null;
           enemy.exposed = enemy.stun = bossRules.exposure;
           enemy.cooldown = 0.55;
           arenaAudio.play("impact");
         }
       }
-    } else if (!(armored && enemy.windup > 0 && attack.skillId !== "bell" && attack.skillId !== "frost" && enemy.health > 0)) {
-      enemy.stun = spec.stagger ?? (attack.step === landStep ? 0.31 : finisher ? 0.26 : 0.21);
+    } else if (!((armored || warded) && enemy.windup > 0 && attack.skillId !== "bell" && attack.skillId !== "starfall" && enemy.health > 0)) {
+      enemy.stun = Math.max(enemy.stun, spec.stagger ?? (attack.step === landStep ? 0.31 : finisher ? 0.26 : 0.21));
       enemy.windup = 0;
       enemy.charge = null;
+      enemy.leap = null;
+      enemy.blinkTarget = null;
       enemy.cooldown = Math.max(enemy.cooldown, 0.24);
-      if (attack.skillId !== "rush") {
+      if (attack.skillId !== "rush" && attack.skillId !== "forceWall") {
         const spread = attack.ranged ? 0 : finisher ? 0.65 : 0.18;
         enemy.vx = dx * spec.push + (enemy.x - player.x) * spread;
         enemy.vy = dy * spec.push * groundY + (enemy.y - player.y) * spread;
       }
     }
     const style = critical ? "crit" : finisher ? "heavy" : "hit";
-    const sparkKind = attack.skillId === "frost" ? "frost"
-      : attack.skillId === "cinder" ? "cinder"
+    const sparkKind = warded ? "ward"
+      : attack.skillId === "forceWall" ? "forceWall"
+      : attack.skillId === "starfall" ? "starfall"
       : attack.ranged ? (critical ? "crit" : "arcane") : style;
     const height = attack.step === riseStep && !attack.ranged ? 19 : 12;
     const x = attack.skillId === "rush" ? player.x + dx * skills.rush.shieldOffset : enemy.x - dx * 4;
     const y = attack.skillId === "rush" ? player.y + dy * skills.rush.shieldOffset * groundY : enemy.y - dy * 4;
-    spawnSparks(x, y - height, angle, finisher ? 19 : 11, sparkKind);
+    spawnSparks(x, y - height, angle, finisher ? 19 : warded ? 8 : 11, sparkKind);
     damageNumber(enemy, damage, style);
     if (enemy.health > 0) return false;
     enemy.dead = 0.001;
@@ -533,11 +579,11 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function finishStrike(attack, spec, defeated) {
-    const finisher = Boolean(spec.finisher ?? (attack.skill ? attack.skillId !== "cinder" : attack.step >= riseStep));
+    const finisher = Boolean(spec.finisher ?? (attack.skill ? attack.skillId !== "forceWall" : attack.step >= riseStep));
     hitPause = spec.pause;
-    shake = (!attack.ranged && attack.step === landStep) || attack.skillId === "bell" || attack.skillId === "frost"
+    shake = (!attack.ranged && attack.step === landStep) || attack.skillId === "bell" || attack.skillId === "starfall"
       ? 0.16 : finisher ? 0.10 : 0.067;
-    if (attack.skillId !== "bell" && attack.skillId !== "frost") arenaAudio.play(spec.impact);
+    if (attack.skillId !== "bell" && attack.skillId !== "starfall" && attack.skillId !== "forceWall") arenaAudio.play(spec.impact);
     if (defeated) arenaAudio.play("shadeFall");
     updateHud();
   }
@@ -545,46 +591,220 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   function strike(attack) {
     const spec = attackSpec(attack);
     const bell = attack.skillId === "bell";
-    const frost = attack.skillId === "frost";
-    const radial = bell || frost;
-    if (radial) {
+    if (bell) {
       rings.push({ x: player.x, y: player.y, radius: spec.reach, age: 0,
-        duration: frost ? 0.36 : 0.30, color: frost ? "#9ceeff" : "#e5e8a6", fixedRadius: true });
+        duration: 0.30, color: "#e5e8a6", fixedRadius: true });
       arenaAudio.play(spec.impact);
     }
     let hit = false;
     let defeated = false;
     for (const enemy of enemies) {
       if (enemy.health <= 0 || enemy.retreat > 0) continue;
-      const inside = radial ? distanceBetween(player, enemy) <= spec.reach
+      const inside = bell ? distanceBetween(player, enemy) <= spec.reach
         : inMeleeSwing(player, enemy, attack.angle, spec.range + 4, spec.halfAngle);
       if (!inside) continue;
-      const angle = radial ? Math.atan2((enemy.y - player.y) / groundY, enemy.x - player.x) : attack.angle;
+      const angle = bell ? Math.atan2((enemy.y - player.y) / groundY, enemy.x - player.x) : attack.angle;
       defeated = hitEnemy(attack, spec, enemy, angle, frontalArmor(enemy)) || defeated;
-      // Frost Seal slows ordinary enemies only; bosses are slow-immune while taking full damage and stagger progress.
-      if (frost && !enemy.phases && enemy.health > 0) {
-        enemy.slow = Math.max(enemy.slow, skills.frost.slowDuration);
-        enemy.slowFactor = skills.frost.slowFactor;
-      }
       hit = true;
     }
     if (hit) finishStrike(attack, spec, defeated);
   }
 
-  function spawnPlayerBolt(attack, spec: any, kind: "bolt" | "dashBolt" | "cinder") {
-    const isCinder = kind === "cinder";
+  function spawnPlayerBolt(attack, spec: any, kind: "bolt" | "dashBolt" | "orbFinisher") {
     const radius = spec.radius ?? 6;
-    playerProjectiles.push({
-      x: player.x, y: player.y, originX: player.x, originY: player.y, angle: attack.angle,
-      speed: spec.speed ?? 280, left: spec.reach ?? spec.range ?? 170,
-      radius, hitRadius: isCinder ? skills.cinder.halfWidth : radius + 6,
-      damage: spec.damage, push: spec.push, stagger: spec.stagger,
-      pause: spec.pause, impact: spec.impact,
-      pierce: Boolean(spec.pierce), interruptHits: spec.interruptHits,
-      finisher: Boolean(spec.finisher), kind,
-      skill: attack.skill, skillId: attack.skillId, step: attack.step ?? 0,
-      hit: new Set()
+    const isFinisher = kind === "orbFinisher";
+    for (const offset of (spec.spread ?? [0])) {
+      const originAngle = attack.angle + offset;
+      playerProjectiles.push({
+        x: player.x, y: player.y, originX: player.x, originY: player.y,
+        angle: originAngle, originAngle,
+        speed: spec.speed ?? 280, left: spec.reach ?? spec.range ?? 170,
+        radius, hitRadius: isFinisher ? radius + 5 : radius + 6,
+        damage: spec.damage, push: spec.push, stagger: spec.stagger,
+        pause: spec.pause, impact: spec.impact,
+        pierce: Boolean(spec.pierce), interruptHits: spec.interruptHits,
+        finisher: Boolean(spec.finisher), kind,
+        homingTurn: spec.homingTurn ?? 0, homingSector: spec.homingSector ?? 0.85,
+        trail: [{ x: player.x, y: player.y }],
+        skill: attack.skill, skillId: attack.skillId, step: attack.step ?? 0,
+        hit: new Set()
+      });
+    }
+  }
+
+  function forceWallDistance(angle: number) {
+    const desired = skills.forceWall.reach * 0.72;
+    return Math.min(desired, wallTravel(player, Math.cos(angle), Math.sin(angle) * groundY, desired));
+  }
+
+  function spawnForceWall(angle: number) {
+    const dist = forceWallDistance(angle);
+    playerFields.push({
+      x: player.x + Math.cos(angle) * dist,
+      y: player.y + Math.sin(angle) * dist * groundY,
+      angle,
+      width: skills.forceWall.wallWidth,
+      depth: skills.forceWall.wallDepth,
+      lifetime: skills.forceWall.lifetime,
+      maxLife: skills.forceWall.lifetime,
+      tickTimer: 0,
+      firstTick: true
     });
+    spawnSparks(player.x + Math.cos(angle) * dist, player.y + Math.sin(angle) * dist * groundY - 12, angle, 14, "forceWall");
+    arenaAudio.play("forceWall");
+  }
+
+  function inRotatedRect(point: ArenaPoint, cx: number, cy: number, angle: number, depth: number, width: number, padX = 0, padY = 0) {
+    const x = point.x - cx;
+    const y = (point.y - cy) / groundY;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const along = x * dx + y * dy;
+    const across = y * dx - x * dy;
+    return Math.abs(along) <= depth / 2 + padX && Math.abs(across) <= width / 2 + padY;
+  }
+
+  function updatePlayerFields(dt: number) {
+    const spec = skills.forceWall;
+    for (const wall of playerFields) {
+      wall.lifetime -= dt;
+      wall.tickTimer -= dt;
+      if (wall.tickTimer <= 0 && wall.lifetime > 0) {
+        wall.tickTimer = spec.tickInterval;
+        let hit = false;
+        let defeated = false;
+        const descriptor = {
+          skill: "rush" as const, skillId: "forceWall" as const, step: 0,
+          ranged: true, interruptHits: wall.firstTick ? spec.interruptHits : 0
+        };
+        for (const enemy of enemies) {
+          if (enemy.health <= 0 || enemy.retreat > 0) continue;
+          if (!inRotatedRect(enemy, wall.x, wall.y, wall.angle, wall.depth, wall.width, 8, 6)) continue;
+          const angle = Math.atan2((enemy.y - wall.y) / groundY, enemy.x - wall.x);
+          defeated = hitEnemy(descriptor, {
+            damage: spec.damage, push: spec.push, stagger: spec.stagger,
+            pause: 0.012, impact: "boltImpact", finisher: false
+          }, enemy, angle, false) || defeated;
+          enemy.resonance = 1.6;
+          if (!enemy.phases && enemy.health > 0) {
+            enemy.slow = Math.max(enemy.slow, spec.slowDuration);
+            enemy.slowFactor = spec.slowFactor;
+          }
+          hit = true;
+        }
+        wall.firstTick = false;
+        if (hit) finishStrike(descriptor, skillSpecs.forceWall, defeated);
+      }
+    }
+    playerFields = playerFields.filter(wall => wall.lifetime > 0);
+  }
+
+  function scheduleStarfall() {
+    const spec = skills.starfall;
+    const wall = playerFields.find(field => field.lifetime > 0) ?? null;
+    let target: ArenaPoint;
+    if (wall) {
+      target = { x: wall.x, y: wall.y };
+      wall.lifetime = Math.max(wall.lifetime, spec.duration + 0.05);
+    } else {
+      let best: any = null;
+      let bestDist = Infinity;
+      for (const enemy of enemies) {
+        if (enemy.health <= 0 || enemy.retreat > 0) continue;
+        const dist = distanceBetween(player, enemy);
+        if (dist > spec.reach) continue;
+        const toEnemy = Math.atan2((enemy.y - player.y) / groundY, enemy.x - player.x);
+        if (Math.abs(angleDelta(toEnemy, player.angle)) <= 1.25 && dist < bestDist) {
+          bestDist = dist;
+          best = enemy;
+        }
+      }
+      if (!best) {
+        for (const enemy of enemies) {
+          if (enemy.health <= 0 || enemy.retreat > 0) continue;
+          const dist = distanceBetween(player, enemy);
+          if (dist <= spec.radius + 18 && dist < bestDist) {
+            bestDist = dist;
+            best = enemy;
+          }
+        }
+      }
+      if (best) {
+        target = { x: best.x, y: best.y };
+      } else {
+        target = {
+          x: player.x + Math.cos(player.angle) * 70,
+          y: player.y + Math.sin(player.angle) * 70 * groundY
+        };
+        constrain(target);
+      }
+    }
+    for (const [index, delay] of spec.strikes.entries()) {
+      const jitterX = index === 0 ? 0 : (index === 1 ? -11 : 11);
+      const jitterY = index === 0 ? 0 : (index === 1 ? 6 : -5);
+      const pt = { x: target.x + jitterX, y: target.y + jitterY };
+      constrain(pt);
+      starStrikes.push({
+        x: pt.x, y: pt.y, delay, telegraph: delay,
+        final: index === spec.strikes.length - 1,
+        radius: spec.radius, synergyWall: wall
+      });
+    }
+  }
+
+  function updateStarStrikes(dt: number) {
+    const spec = skills.starfall;
+    for (const meteor of starStrikes) {
+      meteor.delay -= dt;
+      if (meteor.delay > 0) continue;
+      arenaAudio.play("starImpact");
+      rings.push({ x: meteor.x, y: meteor.y, radius: meteor.radius, age: 0,
+        duration: meteor.final ? 0.42 : 0.28, color: meteor.final ? "#ffe99e" : "#9fe3ff", fixedRadius: true });
+      spawnSparks(meteor.x, meteor.y - 10, -Math.PI / 2, meteor.final ? 20 : 12, "starfall");
+      const hitSet = new Set<any>();
+      let anyResonant = Boolean(meteor.synergyWall);
+      let defeated = false;
+      const descriptor = { skill: "bell" as const, skillId: "starfall" as const, step: 2, ranged: true };
+      for (const enemy of enemies) {
+        if (enemy.health <= 0 || enemy.retreat > 0) continue;
+        if (distanceBetween(meteor, enemy) > meteor.radius) continue;
+        hitSet.add(enemy);
+        if (enemy.resonance > 0) anyResonant = true;
+        const angle = Math.atan2((enemy.y - meteor.y) / groundY, enemy.x - meteor.x);
+        defeated = hitEnemy(descriptor, {
+          damage: spec.damage, push: spec.push * (meteor.final ? 1 : 0.35),
+          stagger: spec.stagger, pause: skillSpecs.starfall.pause, impact: "starImpact", finisher: meteor.final
+        }, enemy, angle, false) || defeated;
+      }
+      if (meteor.final && anyResonant) {
+        const wall = meteor.synergyWall;
+        if (wall) {
+          wall.lifetime = 0;
+          rings.push({ x: wall.x, y: wall.y, radius: meteor.radius + 14, age: 0, duration: 0.48, color: "#7ce6ff", fixedRadius: true });
+          spawnSparks(wall.x, wall.y - 12, -Math.PI / 2, 24, "forceWall");
+        }
+        const shatterDesc = {
+          skill: "bell" as const, skillId: "starfall" as const, step: 2, ranged: true,
+          interruptHits: bossRules.interruptHits
+        };
+        for (const enemy of enemies) {
+          if (enemy.health <= 0 || enemy.retreat > 0) continue;
+          const inWall = wall ? inRotatedRect(enemy, wall.x, wall.y, wall.angle, wall.depth, wall.width, 14, 14) : false;
+          if (!hitSet.has(enemy) && !inWall) continue;
+          const origin = wall ?? meteor;
+          const angle = Math.atan2((enemy.y - origin.y) / groundY, enemy.x - origin.x);
+          defeated = hitEnemy(shatterDesc, {
+            damage: spec.shatterDamage, push: spec.push * 0.7, stagger: spec.stagger + 0.14,
+            pause: skillSpecs.starfall.pause, impact: "starImpact", finisher: true
+          }, enemy, angle, false) || defeated;
+          enemy.resonance = 0;
+        }
+      }
+      if (hitSet.size > 0 || (meteor.final && meteor.synergyWall)) {
+        finishStrike(descriptor, skillSpecs.starfall, defeated);
+      }
+    }
+    starStrikes = starStrikes.filter(meteor => meteor.delay > 0);
   }
 
   function segmentHitDistance(ax: number, ay: number, bx: number, by: number, enemy: ArenaPoint) {
@@ -602,6 +822,35 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     for (const shot of playerProjectiles) {
       const prevX = shot.x;
       const prevY = shot.y;
+      shot.trail.push({ x: prevX, y: prevY });
+      if (shot.trail.length > 5) shot.trail.shift();
+
+      if (shot.homingTurn > 0) {
+        let bestEnemy: any = null;
+        let bestDist = Infinity;
+        for (const enemy of enemies) {
+          if (enemy.health <= 0 || enemy.retreat > 0 || shot.hit.has(enemy)) continue;
+          const dist = distanceBetween(shot, enemy);
+          if (dist === 0 || dist > shot.left + 28) continue;
+          const toEnemy = Math.atan2((enemy.y - shot.y) / groundY, enemy.x - shot.x);
+          if (Math.abs(angleDelta(toEnemy, shot.originAngle)) > shot.homingSector) continue;
+          if (Math.abs(angleDelta(toEnemy, shot.angle)) > Math.PI / 2) continue;
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestEnemy = enemy;
+          }
+        }
+        if (bestEnemy) {
+          const toEnemy = Math.atan2((bestEnemy.y - shot.y) / groundY, bestEnemy.x - shot.x);
+          const diff = angleDelta(toEnemy, shot.angle);
+          const turn = clamp(diff, -shot.homingTurn * dt, shot.homingTurn * dt);
+          const candidate = shot.angle + turn;
+          if (Math.abs(angleDelta(candidate, shot.originAngle)) <= shot.homingSector) {
+            shot.angle = candidate;
+          }
+        }
+      }
+
       const travel = Math.min(shot.left, dt * shot.speed);
       shot.x += Math.cos(shot.angle) * travel;
       shot.y += Math.sin(shot.angle) * travel * groundY;
@@ -636,7 +885,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       }
       if (shot.left > 0 && !inArena(shot)) {
         shot.left = 0;
-        spawnSparks(shot.x, shot.y - 10, shot.angle + Math.PI, 4, shot.kind === "cinder" ? "cinder" : "arcane");
+        spawnSparks(shot.x, shot.y - 10, shot.angle + Math.PI, 4, "arcane");
       }
     }
     playerProjectiles = playerProjectiles.filter(shot => shot.left > 0);
@@ -789,8 +1038,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     if (skillId === "rush") {
       player.attack.hit = new Set();
       player.attack.pushing = new Set();
-    } else if (skillId === "cinder") {
-      player.attack.shotsFired = 0;
+    } else if (skillId === "starfall") {
+      scheduleStarfall();
     }
     player.cooldowns[skill] = spec.cooldown;
     player.previousStep = -1;
@@ -904,7 +1153,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       attack.elapsed += dt;
       attack.phase = Math.min(1, attack.elapsed / spec.duration);
       const isRush = attack.skillId === "rush";
-      const isCinder = attack.skillId === "cinder";
+      const isForceWall = attack.skillId === "forceWall";
       // Advance only on the swing. Recovery hands steering back before the next windup.
       const travelPhase = isRush ? spec.contact - 0.12 : 0.37;
       const advance = spec.advance * (clamp((attack.phase - 0.12) / travelPhase, 0, 1)
@@ -918,18 +1167,13 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         player.y += (Math.sin(attack.angle) * advance + dy * steer) * groundY;
         constrain(player);
       }
-      if (isCinder) {
-        while (attack.shotsFired < skills.cinder.shots.length && attack.elapsed >= skills.cinder.shots[attack.shotsFired]) {
-          spawnPlayerBolt(attack, spec, "cinder");
-          arenaAudio.play("cinder");
-          attack.shotsFired++;
-        }
-      } else {
-        if (previousPhase < spec.wind && attack.phase >= spec.wind) arenaAudio.play(spec.sound);
-        if (!isRush && previousPhase < spec.contact && attack.phase >= spec.contact) {
-          if (spec.ranged) spawnPlayerBolt(attack, spec, attack.kind === "dash" ? "dashBolt" : "bolt");
-          else strike(attack);
-        }
+      if (previousPhase < spec.wind && attack.phase >= spec.wind && !isForceWall) arenaAudio.play(spec.sound);
+      if (!isRush && previousPhase < spec.contact && attack.phase >= spec.contact) {
+        if (isForceWall) spawnForceWall(attack.angle);
+        else if (spec.ranged) {
+          const boltKind = attack.kind === "dash" ? "dashBolt" : spec.pierce ? "orbFinisher" : "bolt";
+          spawnPlayerBolt(attack, spec, boltKind);
+        } else strike(attack);
       }
       if (attack.phase >= 1 && !isRush) {
         if (spec.followupStep !== undefined) {
@@ -962,7 +1206,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function damagePlayer(damage, angle) {
-    if (player.health === 0 || player.immune > 0 || player.attack?.skillId === "rush" || player.dodge?.moved) return false;
+    const starfallIframe = player.attack?.skillId === "starfall" && player.attack.elapsed <= skills.starfall.iframeDuration;
+    if (player.health === 0 || player.immune > 0 || player.attack?.skillId === "rush" || starfallIframe || player.dodge?.moved) return false;
     damage = Math.max(1, Math.round(damage * difficulties[run.difficulty].damage));
     player.health = Math.max(0, player.health - damage);
     player.immune = 0.60;
@@ -1002,13 +1247,66 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         break;
       }
       case "spit": {
-        const isAshen = enemy.attackType === "ashenVolley" || enemy.attackType === "ashenFan";
-        const isSentinel = enemy.attackType === "sentinelVolley" || enemy.attackType === "sentinelFan";
+        const isAshen = enemy.attackType === "ashenVolley" || enemy.attackType === "ashenFan" || enemy.attackType === "heraldBeam";
+        const isSentinel = enemy.attackType === "sentinelVolley" || enemy.attackType === "sentinelFan"
+          || enemy.attackType === "sniperBeam" || enemy.attackType === "shardBeam";
         const ringColor = isAshen ? "#f09854" : isSentinel ? "#88e0d6" : "#bbdd7a";
         const coreColor = isAshen ? "#ffe2a8" : isSentinel ? "#d9fff8" : "#c9e593";
         for (const [index, offset] of (spec.spread ?? [0]).entries()) {
           projectiles.push({ x: enemy.x, y: enemy.y, angle: enemy.angle + offset, delay: index * (spec.shotDelay ?? 0),
             left: spec.reach, damage: spec.damage, speed: spec.projectileSpeed ?? 149, owner: enemy, ringColor, coreColor });
+        }
+        break;
+      }
+      case "shockwave":
+        enemyWaves.push({
+          x: enemy.x, y: enemy.y, radius: 16, maxRadius: spec.reach,
+          age: 0, duration: spec.waveDuration ?? 0.7, band: spec.ringBand ?? 10,
+          damage: spec.damage, color: spec.color ?? "#e6cfa0", owner: enemy, hit: false
+        });
+        break;
+      case "leapSlam": {
+        const target = enemy.target ?? { x: player.x, y: player.y };
+        enemy.leap = {
+          startX: enemy.x, startY: enemy.y, endX: target.x, endY: target.y,
+          elapsed: 0, duration: spec.leapDuration ?? 0.22, spec
+        };
+        break;
+      }
+      case "blinkStrike": {
+        spawnSparks(enemy.x, enemy.y - 14, enemy.angle, 9, "blink");
+        if (enemy.blinkTarget) {
+          enemy.x = enemy.blinkTarget.x;
+          enemy.y = enemy.blinkTarget.y;
+          constrain(enemy);
+          enemy.blinkTarget = null;
+        }
+        enemy.angle = Math.atan2((player.y - enemy.y) / groundY, player.x - enemy.x);
+        spawnSparks(enemy.x, enemy.y - 14, enemy.angle, 10, "blink");
+        if (inCone(enemy, player, enemy.angle, spec.reach, spec.halfAngle)) damagePlayer(spec.damage, enemy.angle);
+        break;
+      }
+      case "crossWave": {
+        let hit = false;
+        for (const angle of spec.angles) {
+          rings.push({ x: enemy.x, y: enemy.y, angle, lane: spec.lane,
+            radius: spec.reach, age: 0, duration: 0.28, color: spec.color ?? "#ffab62" });
+          if (!hit && inLane(enemy, player, angle, spec.reach, spec.lane, 0)) {
+            hit = damagePlayer(spec.damage, angle) || true;
+          }
+        }
+        break;
+      }
+      case "chainMark": {
+        const count = spec.count ?? 3;
+        const interval = spec.interval ?? 0.28;
+        for (let i = 0; i < count; i++) {
+          enemyChainMarks.push({
+            x: player.x, y: player.y,
+            delay: i * interval + 0.52, telegraph: 0.52,
+            radius: spec.radius ?? 24, damage: spec.damage,
+            color: spec.color ?? "#9ee67e", owner: enemy, locked: false
+          });
         }
         break;
       }
@@ -1085,6 +1383,31 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       }
     }
     hazards = hazards.filter(hazard => hazard.lifetime > 0);
+    for (const wave of enemyWaves) {
+      wave.age += dt;
+      const t = clamp(wave.age / wave.duration, 0, 1);
+      wave.radius = 16 + (wave.maxRadius - 16) * t;
+      if (!wave.hit && Math.abs(distanceBetween(wave, player) - wave.radius) <= wave.band) {
+        wave.hit = damagePlayer(wave.damage, Math.atan2((player.y - wave.y) / groundY, player.x - wave.x));
+      }
+    }
+    enemyWaves = enemyWaves.filter(wave => wave.age < wave.duration);
+    for (const mark of enemyChainMarks) {
+      mark.delay -= dt;
+      if (!mark.locked && mark.delay <= mark.telegraph) {
+        mark.locked = true;
+        mark.x = player.x;
+        mark.y = player.y;
+      }
+      if (mark.delay <= 0) {
+        rings.push({ x: mark.x, y: mark.y, radius: mark.radius, age: 0, duration: 0.30, color: mark.color, fixedRadius: true });
+        arenaAudio.play("hex");
+        if (distanceBetween(mark, player) <= mark.radius) {
+          damagePlayer(mark.damage, Math.atan2((player.y - mark.y) / groundY, player.x - mark.x));
+        }
+      }
+    }
+    enemyChainMarks = enemyChainMarks.filter(mark => mark.delay > 0);
   }
 
   function advanceBossPhase(enemy) {
@@ -1102,8 +1425,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     updateHud();
   }
 
-  function healTarget(enemy) {
-    if (enemy.healUses >= enemyAttacks.mend.uses) return null;
+  function healTarget(enemy, spec = enemyAttacks.mend) {
+    if (enemy.healUses >= (spec.uses ?? 3)) return null;
     const wounded = ally => ally !== enemy && ally.health > 0 && ally.health < ally.maxHealth && !ally.retreat;
     if (enemy.leader) return wounded(enemy.leader) ? enemy.leader : null;
     return enemies.find(wounded);
@@ -1114,6 +1437,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     enemy.flash = Math.max(0, enemy.flash - dt);
     enemy.strike = Math.max(0, enemy.strike - dt);
     enemy.slow = Math.max(0, enemy.slow - dt);
+    enemy.resonance = Math.max(0, enemy.resonance - dt);
     const slowMult = enemy.slow > 0 ? enemy.slowFactor : 1;
     if (enemy.retreat > 0) {
       enemy.retreat = Math.max(0, enemy.retreat - dt);
@@ -1151,6 +1475,23 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         return;
       }
     }
+    if (enemy.leap) {
+      enemy.leap.elapsed += dt;
+      const t = clamp(enemy.leap.elapsed / enemy.leap.duration, 0, 1);
+      enemy.x = enemy.leap.startX + (enemy.leap.endX - enemy.leap.startX) * t;
+      enemy.y = enemy.leap.startY + (enemy.leap.endY - enemy.leap.startY) * t;
+      constrain(enemy);
+      if (t >= 1) {
+        const spec = enemy.leap.spec;
+        enemy.leap = null;
+        rings.push({ x: enemy.x, y: enemy.y, radius: spec.radius, age: 0, duration: 0.30, color: "#ffbd85", fixedRadius: true });
+        spawnSparks(enemy.x, enemy.y - 6, enemy.angle, 10, "hit");
+        if (distanceBetween(enemy, player) <= spec.radius) {
+          damagePlayer(spec.damage, Math.atan2((player.y - enemy.y) / groundY, player.x - enemy.x));
+        }
+      }
+      return;
+    }
     if (enemy.charge) {
       stepCharge(enemy, dt * slowMult);
       return;
@@ -1169,8 +1510,12 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     if (enemy.strike > 0) return;
 
     let nextAttack = enemy.moves[enemy.moveIndex];
-    const ally = nextAttack === "mend" ? healTarget(enemy) : null;
-    if (nextAttack === "mend" && !ally) nextAttack = "bite";
+    const nextSpec = enemyAttacks[nextAttack];
+    const isMend = nextSpec?.kind === "mend" || nextAttack === "mend";
+    const ally = isMend ? healTarget(enemy, nextSpec) : null;
+    if (isMend && !ally) {
+      nextAttack = enemy.moves.find(move => move !== nextAttack && enemyAttacks[move]?.kind !== "mend") ?? "bite";
+    }
     const spec = enemyAttacks[nextAttack];
     const target = ally ?? player;
     const dx = target.x - enemy.x;
@@ -1181,13 +1526,30 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       enemy.angle = targetAngle;
       enemy.attackType = nextAttack;
       if (ally) enemy.target = ally;
-      else if (spec.radius) {
+      else if (spec.kind === "blinkStrike") {
+        const offset = spec.blinkOffset ?? 28;
+        const behindAngle = player.moving ? player.angle + Math.PI : targetAngle;
+        const dest = { x: player.x + Math.cos(behindAngle) * offset, y: player.y + Math.sin(behindAngle) * offset * groundY };
+        constrain(dest);
+        enemy.blinkTarget = dest;
+      } else if (spec.radius) {
         const center = spec.target === "self" ? enemy : player;
-        enemy.target = { x: center.x, y: center.y };
+        const leadDist = spec.lead && spec.target !== "self" && player.moving ? currentClassSpec().speed * spec.lead : 0;
+        const aimed = {
+          x: center.x + Math.cos(player.angle) * leadDist,
+          y: center.y + Math.sin(player.angle) * leadDist * groundY
+        };
+        if (spec.target !== "self") constrain(aimed);
+        enemy.target = aimed;
       }
       enemy.interruptHits = 0;
       enemy.windupDuration = enemy.windup = spec.windup * difficulties[run.difficulty].timing;
       arenaAudio.play(spec.tell);
+      return;
+    }
+
+    if (enemy.speed === 0) {
+      enemy.angle = targetAngle;
       return;
     }
 
@@ -1229,8 +1591,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         const push = radius - distance;
         const x = distance ? dx / distance : 1;
         const y = distance ? dy / distance * groundY : 0;
-        // Give the player any separation the arena wall prevents the foe from taking.
-        const forward = i === 0 ? wallTravel(b, x, y, push * 0.88) : push / 2;
+        // Give the player any separation the arena wall (or stationary turret) prevents the foe from taking.
+        const forward = b.speed === 0 ? 0 : (i === 0 ? wallTravel(b, x, y, push * 0.88) : push / 2);
         a.x -= x * (push - forward);
         a.y -= y * (push - forward);
         b.x += x * forward;
@@ -1293,16 +1655,22 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       updatePlayer(dt, actions);
       if (run.mode === "play" && dt > 0) {
         updatePlayerProjectiles(dt);
+        updatePlayerFields(dt);
+        updateStarStrikes(dt);
         if (boss?.health === 0 && player.health > 0) {
           for (const enemy of enemies) {
             if (enemy.leader !== boss || enemy.health <= 0 || enemy.retreat) continue;
             enemy.retreat = bossRules.retreat;
             enemy.windup = 0;
             enemy.charge = null;
+            enemy.leap = null;
+            enemy.blinkTarget = null;
             enemy.angle = Math.atan2((enemy.y - view.y) / groundY, enemy.x - view.x);
           }
           projectiles = projectiles.filter(shot => shot.owner !== boss && shot.owner?.leader !== boss);
           hazards = hazards.filter(hazard => hazard.owner !== boss && hazard.owner?.leader !== boss);
+          enemyWaves = enemyWaves.filter(wave => wave.owner !== boss && wave.owner?.leader !== boss);
+          enemyChainMarks = enemyChainMarks.filter(mark => mark.owner !== boss && mark.owner?.leader !== boss);
         }
         for (const enemy of enemies) updateEnemy(enemy, dt);
         updateProjectiles(dt);
@@ -1344,9 +1712,9 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     if (!enemy.windup || enemy.health <= 0 || run.mode !== "play") return;
     const spec = enemyAttacks[enemy.attackType];
     const progress = 1 - enemy.windup / enemy.windupDuration;
-    if (enemy.attackType === "mend") {
+    if (spec.kind === "mend" || enemy.attackType === "mend") {
       const ally = enemy.target;
-      if (ally.health <= 0 || ally.retreat) return;
+      if (!ally || ally.health <= 0 || ally.retreat) return;
       ctx.save();
       ctx.strokeStyle = "#c6ffa7";
       ctx.globalAlpha = 0.45 + progress * 0.55;
@@ -1360,12 +1728,41 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       drawRing(ally.x, ally.y, 13 + progress * 7, "#c6ffa7", 0.8);
       return;
     }
-    const origin = spec.radius ? enemy.target : enemy;
+    if (spec.kind === "blinkStrike" && enemy.blinkTarget) {
+      const dest = enemy.blinkTarget;
+      ctx.save();
+      ctx.strokeStyle = "#c692ff";
+      ctx.globalAlpha = 0.45 + progress * 0.5;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(enemy.x, enemy.y - 12);
+      ctx.lineTo(dest.x, dest.y - 12);
+      ctx.stroke();
+      ctx.restore();
+      drawRing(dest.x, dest.y, 14 + progress * 6, "#d4a4ff", 0.55 + progress * 0.35, true);
+      return;
+    }
+    if (spec.kind === "shockwave") {
+      drawRing(enemy.x, enemy.y, 18 + progress * 24, spec.color ?? "#e6cfa0", 0.45 + progress * 0.45, true);
+      drawRing(enemy.x, enemy.y, spec.reach * 0.45, spec.color ?? "#e6cfa0", 0.20 + progress * 0.20);
+      return;
+    }
+    const origin = spec.radius && spec.kind !== "chainMark" ? (enemy.target ?? enemy) : enemy;
     ctx.save();
     ctx.translate(Math.round(origin.x), Math.round(origin.y));
     ctx.scale(1, groundY);
     ctx.beginPath();
-    if (spec.radius) ctx.arc(0, 0, spec.radius, 0, Math.PI * 2);
+    if (spec.kind === "crossWave") {
+      for (const angle of spec.angles) {
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.rect(0, -spec.lane, spec.reach, spec.lane * 2);
+        ctx.restore();
+      }
+    } else if (spec.kind === "chainMark") {
+      ctx.arc(0, 0, 18 + progress * 10, 0, Math.PI * 2);
+    } else if (spec.radius) ctx.arc(0, 0, spec.radius, 0, Math.PI * 2);
     else if (spec.lane) {
       for (const offset of spec.spread ?? [0]) {
         ctx.save();
@@ -1378,8 +1775,9 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       ctx.arc(0, 0, spec.reach, enemy.angle - spec.halfAngle, enemy.angle + spec.halfAngle);
       ctx.closePath();
     }
-    ctx.fillStyle = "rgba(238, 124, 63, " + (0.11 + progress * 0.27) + ")";
-    ctx.strokeStyle = spec.heavy ? "#fff1b2" : "rgba(252, 170, 96, " + (0.43 + progress * 0.46) + ")";
+    ctx.fillStyle = spec.kind === "crossWave" ? "rgba(255, 165, 92, " + (0.12 + progress * 0.28) + ")"
+      : "rgba(238, 124, 63, " + (0.11 + progress * 0.27) + ")";
+    ctx.strokeStyle = spec.heavy ? "#fff1b2" : (spec.color ?? "rgba(252, 170, 96, " + (0.43 + progress * 0.46) + ")");
     ctx.lineWidth = spec.heavy ? 2 : 1;
     if (spec.heavy) ctx.setLineDash([6, 3]);
     ctx.fill();
@@ -1404,11 +1802,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function drawRushPreview(angle: number) {
-    const isCinder = slotSkillId("rush") === "cinder";
-    const halfWidth = isCinder ? skills.cinder.halfWidth : skillSpecs.rush.halfWidth;
-    const length = isCinder
-      ? wallTravel(player, Math.cos(angle), Math.sin(angle) * groundY, skills.cinder.reach)
-      : traceRush(angle, skillSpecs.rush.advance).travel + skillSpecs.rush.shieldOffset;
+    const isForceWall = slotSkillId("rush") === "forceWall";
     ctx.save();
     ctx.beginPath();
     for (let side = 0; side < 48; side++) {
@@ -1421,11 +1815,24 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     ctx.translate(player.x, player.y);
     ctx.scale(1, groundY);
     ctx.rotate(angle);
-    ctx.fillStyle = isCinder ? "#ffad623d" : "#d9e5a642";
-    ctx.strokeStyle = isCinder ? "#ffd8a6" : "#edf3bd";
-    ctx.lineWidth = 1.2;
-    ctx.fillRect(0, -halfWidth, length, 2 * halfWidth);
-    ctx.strokeRect(0, -halfWidth, length, 2 * halfWidth);
+    if (isForceWall) {
+      const dist = forceWallDistance(angle);
+      const depth = skills.forceWall.wallDepth;
+      const width = skills.forceWall.wallWidth;
+      ctx.fillStyle = "rgba(92, 204, 255, 0.26)";
+      ctx.strokeStyle = "#b8f2ff";
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(dist - depth / 2, -width / 2, depth, width);
+      ctx.strokeRect(dist - depth / 2, -width / 2, depth, width);
+    } else {
+      const halfWidth = skillSpecs.rush.halfWidth;
+      const length = traceRush(angle, skillSpecs.rush.advance).travel + skillSpecs.rush.shieldOffset;
+      ctx.fillStyle = "#d9e5a642";
+      ctx.strokeStyle = "#edf3bd";
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(0, -halfWidth, length, 2 * halfWidth);
+      ctx.strokeRect(0, -halfWidth, length, 2 * halfWidth);
+    }
     ctx.restore();
   }
 
@@ -1512,8 +1919,10 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     const attack = player.attack;
     if (attack?.skillId === "bell" && attack.phase < attack.contact) {
       drawRing(player.x, player.y, skills.bell.reach, "#e5e8a6", 0.25 + attack.phase * 0.7, true);
-    } else if (attack?.skillId === "frost" && attack.phase < attack.contact) {
-      drawRing(player.x, player.y, skills.frost.reach, "#94e4ff", 0.25 + attack.phase * 0.7, true);
+    } else if (attack?.skillId === "starfall" && attack.elapsed <= skills.starfall.iframeDuration) {
+      const p = clamp(attack.elapsed / skills.starfall.iframeDuration, 0, 1);
+      drawRing(player.x, player.y, 18 + Math.sin(p * Math.PI) * 5, "#ffeaa0", 0.65, true);
+      drawRing(player.x, player.y, 24, "#92e4ff", 0.55 * (1 - p * 0.4));
     } else if (attack?.skillId === "rush" && attack.phase >= 0.12 && attack.phase < attack.contact) {
       const dx = Math.cos(attack.angle);
       const dy = Math.sin(attack.angle) * groundY;
@@ -1568,6 +1977,86 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         ctx.restore();
       }
     }
+    for (const wall of playerFields) {
+      const fade = Math.min(1, wall.lifetime / 0.45);
+      ctx.save();
+      ctx.translate(wall.x, wall.y);
+      ctx.scale(1, groundY);
+      ctx.rotate(wall.angle);
+      ctx.globalAlpha = fade * 0.48;
+      ctx.fillStyle = "#3baeff";
+      ctx.fillRect(-wall.depth / 2, -wall.width / 2, wall.depth, wall.width);
+      ctx.globalAlpha = fade * 0.85;
+      ctx.strokeStyle = "#b8f4ff";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-wall.depth / 2, -wall.width / 2, wall.depth, wall.width);
+      ctx.restore();
+
+      const dx = -Math.sin(wall.angle);
+      const dy = Math.cos(wall.angle) * groundY;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      for (let i = -3; i <= 3; i++) {
+        const offset = (i / 3) * (wall.width * 0.44);
+        const fx = wall.x + dx * offset;
+        const fy = wall.y + dy * offset;
+        const flicker = Math.sin(time * 16 + i * 1.9) * 3.5;
+        const h = 19 + flicker + (i % 2 === 0 ? 5 : 0);
+        ctx.fillStyle = i % 2 === 0 ? "rgba(86, 200, 255, 0.72)" : "rgba(42, 138, 255, 0.65)";
+        ctx.beginPath();
+        ctx.moveTo(fx - 5, fy);
+        ctx.quadraticCurveTo(fx - 2, fy - h * 0.65, fx, fy - h);
+        ctx.quadraticCurveTo(fx + 2, fy - h * 0.65, fx + 5, fy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "rgba(224, 250, 255, 0.82)";
+        ctx.beginPath();
+        ctx.moveTo(fx - 2.3, fy - 1);
+        ctx.lineTo(fx, fy - h * 0.68);
+        ctx.lineTo(fx + 2.3, fy - 1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    for (const meteor of starStrikes) {
+      const progress = 1 - clamp(meteor.delay / meteor.telegraph, 0, 1);
+      drawRing(meteor.x, meteor.y, meteor.radius * (0.65 + 0.35 * progress),
+        meteor.final ? "#ffe48f" : "#9fe3ff", 0.35 + progress * 0.55, true);
+      const dropY = meteor.y - 120 * (1 - progress);
+      ctx.save();
+      ctx.globalAlpha = 0.3 + progress * 0.7;
+      ctx.strokeStyle = meteor.final ? "#fff4c2" : "#b8ecff";
+      ctx.lineWidth = meteor.final ? 5 : 3.2;
+      ctx.beginPath();
+      ctx.moveTo(meteor.x + (1 - progress) * 24, dropY - 26);
+      ctx.lineTo(meteor.x, dropY);
+      ctx.stroke();
+      ctx.fillStyle = meteor.final ? "#ffda6e" : "#ffffff";
+      ctx.beginPath();
+      ctx.arc(meteor.x, dropY, meteor.final ? 5.5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    for (const wave of enemyWaves) {
+      const fade = 1 - clamp(wave.age / wave.duration, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.2, fade * 0.9);
+      ctx.strokeStyle = wave.color;
+      ctx.lineWidth = Math.max(2, wave.band * 0.55);
+      ctx.beginPath();
+      ctx.ellipse(wave.x, wave.y, wave.radius, wave.radius * groundY, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#fff8dc";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const mark of enemyChainMarks) {
+      if (!mark.locked) continue;
+      const progress = 1 - clamp(mark.delay / mark.telegraph, 0, 1);
+      drawRing(mark.x, mark.y, mark.radius, mark.color, 0.35 + progress * 0.6, true);
+    }
     for (const hazard of hazards) {
       drawRing(hazard.x, hazard.y, hazard.radius, hazard.color ?? "#cfde6b", Math.min(0.85, hazard.lifetime * 2), true);
     }
@@ -1577,29 +2066,54 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     for (const shot of playerProjectiles) {
       const dx = Math.cos(shot.angle);
       const dy = Math.sin(shot.angle) * groundY;
-      const isCinder = shot.kind === "cinder";
+      const isFinisher = shot.kind === "orbFinisher";
       const isDash = shot.kind === "dashBolt";
-      const tail = isCinder ? 18 : isDash ? 14 : shot.finisher ? 13 : 10;
-      const glowColor = isCinder ? "#ff9848" : isDash ? "#b8f2ff" : "#78c8ff";
-      const coreColor = isCinder ? "#fff4be" : "#ffffff";
+      const glowColor = isFinisher ? "#84ecff" : isDash ? "#b8f2ff" : "#74c2ff";
+      const coreColor = "#ffffff";
       ctx.save();
       ctx.lineCap = "round";
-      ctx.strokeStyle = glowColor;
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = shot.radius * 0.95;
-      ctx.beginPath();
-      ctx.moveTo(shot.x, shot.y - 10);
-      ctx.lineTo(shot.x - dx * tail, shot.y - dy * tail - 10);
-      ctx.stroke();
-      ctx.globalAlpha = 0.95;
-      ctx.fillStyle = glowColor;
-      ctx.beginPath();
-      ctx.arc(shot.x, shot.y - 10, shot.radius * 0.72, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = coreColor;
-      ctx.beginPath();
-      ctx.arc(shot.x + dx * 1.2, shot.y - 10 + dy * 1.2, shot.radius * 0.38, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.lineJoin = "round";
+      if (shot.trail.length > 1) {
+        ctx.strokeStyle = glowColor;
+        ctx.globalAlpha = isFinisher ? 0.5 : 0.45;
+        ctx.lineWidth = isFinisher ? 6 : Math.max(2.5, shot.radius * 0.72);
+        ctx.beginPath();
+        ctx.moveTo(shot.trail[0].x, shot.trail[0].y - 10);
+        for (const pt of shot.trail.slice(1)) ctx.lineTo(pt.x, pt.y - 10);
+        ctx.lineTo(shot.x, shot.y - 10);
+        ctx.stroke();
+      }
+      if (isFinisher) {
+        ctx.translate(shot.x, shot.y - 10);
+        ctx.rotate(shot.angle);
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = "#62d6ff";
+        ctx.beginPath();
+        ctx.arc(0, 0, shot.radius * 1.15, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.quadraticCurveTo(shot.radius * 0.2, 0, 0, -shot.radius * 1.15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, shot.radius * 1.1, -Math.PI * 0.45, Math.PI * 0.45);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = glowColor;
+        ctx.beginPath();
+        ctx.arc(shot.x, shot.y - 10, shot.radius * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = glowColor;
+        ctx.beginPath();
+        ctx.arc(shot.x, shot.y - 10, shot.radius * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = coreColor;
+        ctx.beginPath();
+        ctx.arc(shot.x + dx * 1.1, shot.y - 10 + dy * 1.1, shot.radius * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -1632,10 +2146,13 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         if (attack?.skillId === "rush" && Math.sin(attack.angle) >= -0.5) drawRushShield(attack);
       } else {
         const { type, angle, moving, walk, windup, strike, dead, flash, attackType, variant, slow } = actor;
-        drawEnemy(ctx, actor.x, actor.y, {
+        const leapLift = actor.leap ? Math.sin(Math.PI * clamp(actor.leap.elapsed / actor.leap.duration, 0, 1)) * 26 : 0;
+        drawEnemy(ctx, actor.x, actor.y - leapLift, {
           type, angle, moving, walk, time, dead: actor.retreat > 0 ? 1 - actor.retreat / bossRules.retreat : dead,
           variant, flash: flash / 0.115, bossPhase: actor.phaseIndex, exposed: actor.exposed > 0,
           slowed: slow > 0,
+          resonant: actor.resonance > 0,
+          warded: Boolean(actor.rangedWard && actor.exposed === 0 && actor.stun <= 0),
           charging: windup > 0 && !!enemyAttacks[attackType].heavy,
           windup: windup > 0 ? 1 - windup / actor.windupDuration : 0,
           strike: strike > 0 ? 1 - strike / enemyStrikeDuration * 0.64 : 0

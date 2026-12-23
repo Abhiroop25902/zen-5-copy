@@ -578,6 +578,411 @@ function drawAshenRegent(ctx, { stride, reach, windup, bright, back, side, time,
   ctx.restore();
 }
 
+// 19. Briar Leaper — crouched thorny moss-and-bark frog-predator with coiled hind legs and hooked spines
+function drawBriarLeaper(ctx, { stride, windup, reach, bright, back }) {
+  const crouch = windup * 3 - reach * 2;
+  const spring = reach * 5 - windup * 2;
+  // Coiled hind leaping legs
+  shape(ctx, bright ? FLASH : "#3f5f3c",
+    [[-12, -9 + crouch], [-16 - spring * 0.4, -3], [-9, 0], [-4, -4], [-7, -9 + crouch]], INK, 1.05);
+  line(ctx, INK, 3.8, [[-11, -3], [-17 - stride * 3 - spring * 0.6, 0]]);
+  line(ctx, "#6b8f4e", 1.9, [[-11, -3], [-17 - stride * 3 - spring * 0.6, 0]]);
+  // Hooked front grasping claws
+  line(ctx, INK, 3.6, [[6, -6 + crouch], [11 + stride * 2 + spring * 0.5, -2], [14 + spring * 0.5, 0]]);
+  line(ctx, "#87ad5d", 1.8, [[6, -6 + crouch], [11 + stride * 2 + spring * 0.5, -2], [13 + spring * 0.5, 0]]);
+  // Crouched moss-and-bark body
+  shape(ctx, bright ? FLASH : ramp(ctx, -11, -18, 12, -3, ["#88b05e", "#4b6e44", "#322b25"]),
+    [[-12, -7 + crouch], [-10, -16 + crouch], [-1, -19 + crouch], [9, -16 + crouch],
+      [14 + spring * 0.4, -10 + crouch], [10, -4 + crouch * 0.4], [-9, -3]], INK, 1.1);
+  // Bark ridge plates
+  shape(ctx, "#4a382e", [[-9, -12 + crouch], [-4, -16 + crouch], [3, -15 + crouch], [7, -11 + crouch], [0, -10 + crouch]]);
+  // Hooked dorsal briar spines
+  shape(ctx, bright ? FLASH : "#c9df86",
+    [[-9, -15 + crouch], [-13, -22 + crouch], [-5, -17 + crouch], [-4, -24 + crouch],
+      [1, -17 + crouch], [4, -22 + crouch], [6, -15 + crouch]], INK, 0.85);
+  if (!back) {
+    // Wide thorny maw & amber predator eye
+    oval(ctx, windup > 0.2 ? "#fff09c" : "#ffbf58", 8, -13 + crouch, 2.2, 1.7, 0, INK);
+    box(ctx, "#231917", 8, -14 + crouch, 1.4, 1.2);
+    line(ctx, "#221b18", 1.5, [[6, -8 + crouch], [13 + spring * 0.4, -8.5 + crouch]]);
+    shape(ctx, "#e8ebcf", [[9, -8 + crouch], [10.5, -10 + crouch], [11.5, -8 + crouch]]);
+  }
+}
+
+// 20. Aegis Knight — heavy steel-and-sapphire templar with crest helm and broad rune-etched kite shield
+function drawAegisKnight(ctx, { stride, reach, windup, bright, back, side }) {
+  // Armored steel greaves
+  box(ctx, INK, -8 - stride * 2, -6, 6, 7);
+  box(ctx, "#4c627c", -7 - stride * 2, -5, 4, 5);
+  box(ctx, INK, 3 + stride * 2, -6, 6, 7);
+  box(ctx, "#6882a2", 4 + stride * 2, -5, 4, 5);
+  // Sapphire tabard skirt beneath armor
+  shape(ctx, bright ? FLASH : "#29529e", [[-8, -13], [8, -13], [9, -4], [0, -6], [-9, -4]], INK, 0.95);
+  line(ctx, "#dce8f5", 1.1, [[0, -13], [0, -6]]);
+  // Broad steel templar torso
+  shape(ctx, bright ? FLASH : ramp(ctx, -12, -30, 12, -10, ["#b8c9dc", "#68809c", "#34445a"]),
+    [[-12, -11], [-14, -22], [-8, -29], [8, -29], [14, -22], [12, -11], [6, -9], [-6, -9]], INK, 1.15);
+  // Angled sapphire-trimmed pauldrons
+  shape(ctx, bright ? FLASH : "#9db3c9", [[-15, -20], [-14, -28], [-7, -27], [-8, -19]], INK, 0.95);
+  shape(ctx, bright ? FLASH : "#9db3c9", [[15, -20], [14, -28], [7, -27], [8, -19]], INK, 0.95);
+  line(ctx, "#4f8df5", 1.5, [[-14, -24], [-8, -23]]);
+  line(ctx, "#4f8df5", 1.5, [[8, -23], [14, -24]]);
+  // Short silver templar blade behind/beside shoulder
+  const bladeLift = windup * -6 + reach * 7;
+  line(ctx, INK, 3.6, [[-10, -15], [-16, -29 + bladeLift]]);
+  line(ctx, "#dce8f5", 1.8, [[-10, -15], [-16, -29 + bladeLift]]);
+  // Pointed crest helm with tall sapphire plume (distinct from Warden's flat bucket helm)
+  shape(ctx, bright ? FLASH : "#356bd0", [[-2, -37], [-11, -41], [-14, -33], [-6, -33], [0, -35]], INK, 0.9);
+  shape(ctx, bright ? FLASH : "#c0d1e2", [[-6, -28], [-5, -36], [0, -39], [6, -35], [7, -27], [0, -24]], INK, 1.05);
+  if (!back) {
+    line(ctx, windup > 0.25 ? "#a6e6ff" : "#1f2a38", 1.9, [[-3, -31], [side ? 6 : 5, -31]]);
+    line(ctx, "#e8d294", 1.1, [[0, -38], [0, -26]]);
+  }
+  // Broad rune-etched sapphire-and-steel kite shield
+  const sx = (side ? 11 : 6) + reach * 4 - (back ? 15 : 0);
+  ctx.save();
+  ctx.translate(sx, -15);
+  shape(ctx, bright ? FLASH : "#8ca4be", [[-8, -12], [8, -12], [10, -4], [7, 7], [0, 13], [-7, 7]], INK, 1.2);
+  shape(ctx, bright ? FLASH : "#26509a", [[-5.5, -9.5], [5.5, -9.5], [7, -3.5], [4.5, 5], [0, 9.5], [-4.5, 5]], "#dce8f5", 0.95);
+  // Glowing etched diamond-cross rune
+  const runeGlow = windup > 0.2 ? "#d8fbff" : "#78d2ff";
+  line(ctx, runeGlow, 1.4, [[0, -7], [0, 6.5]]);
+  line(ctx, runeGlow, 1.3, [[-4.5, -1.5], [4.5, -1.5]]);
+  shape(ctx, "#ffffff", [[0, -3.8], [2.4, -1.5], [0, 0.8], [-2.4, -1.5]]);
+  ctx.restore();
+}
+
+// 21. Gloom Stalker — hooded violet-black phantom assassin with jagged twin daggers and trailing shadow wisps
+function drawGloomStalker(ctx, { stride, windup, reach, bright, back, time }) {
+  const wisp = Math.sin(time * 12) * 2.2;
+  const lean = windup * -3 + reach * 5;
+  // Trailing shadow wisps behind cloak
+  shape(ctx, "rgba(62, 42, 92, 0.65)",
+    [[-6, -12], [-18, -17 + wisp], [-23, -13 + wisp], [-14, -7], [-21, -5 - wisp], [-9, -3]]);
+  line(ctx, "#9e72d8", 1.2, [[-11, -13], [-19, -15 + wisp]]);
+  line(ctx, "#7a52b0", 1.1, [[-11, -7], [-18, -5 - wisp]]);
+  // Agile crouched legs
+  line(ctx, INK, 3.6, [[-4, -6], [-8 - stride * 4, -1], [-10 - stride * 4, 0]]);
+  line(ctx, "#35264a", 1.8, [[-4, -6], [-8 - stride * 4, -1]]);
+  line(ctx, INK, 3.6, [[4, -6], [8 + stride * 4, -1], [11 + stride * 4, 0]]);
+  line(ctx, "#4f386e", 1.8, [[4, -6], [8 + stride * 4, -1]]);
+  // Hunched tattered violet-black cloak
+  shape(ctx, bright ? FLASH : ramp(ctx, -10, -28, 10, -4, ["#5a3f78", "#302242", "#181320"]),
+    [[-10, -6], [-11, -18], [-5, -27], [3 + lean * 0.25, -28], [10 + lean * 0.2, -19], [9, -7], [3, -5], [-4, -8]], INK, 1.1);
+  // Swept pointed phantom hood & scarf tail
+  shape(ctx, bright ? FLASH : "#422f5c",
+    [[-5, -24], [-13, -30 + wisp * 0.4], [-3, -29], [5, -28], [8, -20], [1, -18]], INK, 0.95);
+  // Back jagged dagger
+  const backSwing = windup * -4 + reach * 6;
+  line(ctx, INK, 3, [[2, -14], [12 + backSwing, -18]]);
+  shape(ctx, bright ? FLASH : "#d8c4f5",
+    [[7 + backSwing, -17], [17 + backSwing, -21], [13 + backSwing, -15], [16 + backSwing, -14], [8 + backSwing, -14]], INK, 0.75);
+  // Front jagged dagger
+  const frontSwing = reach * 8 - windup * 3;
+  line(ctx, INK, 3.2, [[4, -10], [14 + frontSwing, -11]]);
+  shape(ctx, bright ? FLASH : "#f0e2ff",
+    [[9 + frontSwing, -12], [20 + frontSwing, -11], [14 + frontSwing, -8], [16 + frontSwing, -7], [9 + frontSwing, -8]], INK, 0.8);
+  if (!back) {
+    shape(ctx, "#120d1a", [[-1, -24], [7, -24], [6, -18], [0, -19]]);
+    box(ctx, windup > 0.2 ? "#ffffff" : "#ee8aff", 1.5, -22, 2, 1.3);
+    box(ctx, windup > 0.2 ? "#ffffff" : "#ee8aff", 4.5, -22, 2, 1.3);
+  }
+}
+
+// 22. Prism Sniper — slender hovering teal-crystal marksman with long leveled crystalline rail-bow
+function drawPrismSniper(ctx, { windup, reach, bright, back, time }) {
+  const pulse = Math.sin(time * 7) * 0.8;
+  // Floating detached prism wing shards
+  shape(ctx, bright ? FLASH : "#7ee6e4", [[-15, -21 + pulse], [-10, -29 + pulse], [-8, -19 + pulse]], INK, 0.85);
+  shape(ctx, bright ? FLASH : "#7ee6e4", [[-13, -12 - pulse], [-9, -18 - pulse], [-8, -11 - pulse]], INK, 0.8);
+  // Slender floating tapered robe & crystal plates
+  shape(ctx, bright ? FLASH : ramp(ctx, -6, -34, 6, -4, ["#72d6d6", "#2f7480", "#1a3842"]),
+    [[-6, -9], [-7, -22], [-3, -31], [3, -31], [7, -22], [5, -9], [0, -3]], INK, 1.05);
+  shape(ctx, "#c8fffc", [[0, -28], [3, -19], [0, -11], [-3, -19]]);
+  // Faceted diamond crown-hood
+  shape(ctx, bright ? FLASH : "#a4f2ee", [[-5, -30], [0, -40], [6, -31], [3, -27], [-3, -27]], INK, 1);
+  if (!back) line(ctx, windup > 0.2 ? "#ffffff" : "#66fff2", 1.8, [[-2, -32], [5, -32]]);
+  // Long leveled crystalline rail-bow / lens lance
+  const recoil = reach * -3 + windup * 1.5;
+  line(ctx, INK, 4, [[-4 + recoil, -19], [23 + recoil, -19]]);
+  line(ctx, bright ? FLASH : "#78dde0", 2.1, [[-4 + recoil, -19], [23 + recoil, -19]]);
+  // Transverse crystal rail-bow arms
+  shape(ctx, bright ? FLASH : "#a8f7f2", [[12 + recoil, -19], [9 + recoil, -29], [15 + recoil, -24]], INK, 0.85);
+  shape(ctx, bright ? FLASH : "#a8f7f2", [[12 + recoil, -19], [9 + recoil, -9], [15 + recoil, -14]], INK, 0.85);
+  // Focusing bowstring / rail energy line
+  line(ctx, "#e6ffff", 0.9, [[9 + recoil, -28], [1 + recoil, -19], [9 + recoil, -10]]);
+  // Tip focusing lens & charge flare
+  const flare = Math.max(0.6, 1.8 + windup * 2.2 + reach * 2.4);
+  oval(ctx, "rgba(128, 255, 250, 0.42)", 24 + recoil, -19, flare + 1.8, flare + 1.8);
+  oval(ctx, windup > 0.25 || reach > 0.2 ? "#ffffff" : "#b8fffc", 24 + recoil, -19, flare * 0.75, flare * 0.75);
+}
+
+// 23. Briar Guard — compact moss-plated shield sentry with short halberd & oak-iron buckler
+function drawBriarGuard(ctx, { stride, reach, windup, bright, back, side }) {
+  box(ctx, INK, -7 - stride * 2, -5, 5, 6);
+  box(ctx, INK, 2 + stride * 2, -5, 5, 6);
+  // Short stout moss-iron body
+  shape(ctx, bright ? FLASH : ramp(ctx, -10, -24, 10, -5, ["#7b9472", "#4b644e", "#2b3d35"]),
+    [[-10, -7], [-11, -17], [-6, -23], [6, -23], [11, -17], [10, -7], [5, -4], [-5, -4]], INK, 1.1);
+  // Moss shoulder growth
+  shape(ctx, "#669254", [[-11, -18], [-6, -24], [0, -22], [-5, -15]]);
+  // Rounded mossy iron cap helm
+  shape(ctx, bright ? FLASH : "#8ca18e", [[-6, -22], [-5, -28], [0, -30], [5, -28], [6, -22]], INK, 1);
+  if (!back) {
+    line(ctx, "#222c26", 1.7, [[-3, -24], [side ? 5 : 4, -24]]);
+    box(ctx, windup > 0.25 ? "#ffe396" : "#a8d87a", 1, -25, 2, 1);
+  }
+  // Short stout halberd in back hand
+  const thrust = reach * 6 - windup * 3;
+  line(ctx, INK, 3.6, [[-9 + thrust * 0.5, -5], [-11 + thrust, -28]]);
+  line(ctx, "#8c6946", 1.8, [[-9 + thrust * 0.5, -5], [-11 + thrust, -28]]);
+  shape(ctx, bright ? FLASH : "#b4c2b2",
+    [[-11 + thrust, -31], [-7 + thrust, -27], [-11 + thrust, -21], [-17 + thrust, -25]], INK, 0.85);
+  // Round oak-iron buckler
+  const sx = (side ? 10 : 6) + reach * 3 - (back ? 12 : 0);
+  oval(ctx, bright ? FLASH : "#8d6442", sx, -12, 6.2, 6.8, 0.1, INK);
+  oval(ctx, "#567d4c", sx - 1.5, -15, 2.8, 2.1);
+  oval(ctx, "#99a998", sx, -12, 2.2, 2.4, 0, INK);
+}
+
+// 24. Spore Bulb — stationary bulbous chartreuse-and-violet flora pod rooted in thorny leaves
+function drawSporeBulb(ctx, { windup, reach, bright, time }) {
+  const breath = Math.sin(time * 4.5) * 0.7;
+  const swell = windup * 2.5 + reach * 1.8;
+  // Splayed thorny leaf base
+  shape(ctx, bright ? FLASH : "#2f5738", [[-13, -1], [-16, -7], [-8, -6], [-1, -2]], INK, 0.9);
+  shape(ctx, bright ? FLASH : "#3c6c42", [[13, -1], [16, -7], [8, -6], [1, -2]], INK, 0.9);
+  shape(ctx, bright ? FLASH : "#568a4f", [[-7, 0], [0, -7], [7, 0], [0, 2]], INK, 0.85);
+  // Sharp thorns on leaves
+  shape(ctx, "#d4e69a", [[-13, -5], [-16, -9], [-11, -6]]);
+  shape(ctx, "#d4e69a", [[13, -5], [16, -9], [11, -6]]);
+  // Bulbous chartreuse-and-violet flora pod
+  const rx = Math.max(4, 10.5 + breath * 0.5 + swell * 0.65);
+  const ry = Math.max(4, 11.5 - breath * 0.4 + swell * 0.55);
+  oval(ctx, bright ? FLASH : ramp(ctx, -9, -24, 9, -4, ["#e2f77e", "#95be42", "#4e6d36"]), 0, -13, rx, ry, 0, INK);
+  // Violet flora ribs & spore mottling
+  oval(ctx, "#7a4494", -5, -13, 3.1, 2.5, -0.3);
+  oval(ctx, "#9e62ba", 4.5, -15, 2.6, 2.1, 0.4);
+  oval(ctx, "#66347d", 1.5, -9, 2.2, 1.7);
+  // Glowing pulsing spore crown at apex
+  const crownR = Math.max(1.2, 4.2 + breath * 0.5 + swell * 0.4);
+  shape(ctx, bright ? FLASH : "#a264c2", [[-6, -22 - swell * 0.3], [-4, -27], [0, -23], [4, -27], [6, -22 - swell * 0.3]], INK, 0.85);
+  oval(ctx, "rgba(232, 255, 148, 0.45)", 0, -25 - swell * 0.3, crownR + 2.5, crownR * 0.7 + 1.5);
+  oval(ctx, windup > 0.2 ? "#ffffff" : "#f4ffad", 0, -25 - swell * 0.3, crownR * 0.75, crownR * 0.55);
+}
+
+// 25. Thorn Lasher — sinuous green-and-crimson briar whip-stalker with barbed vine lash
+function drawThornLasher(ctx, { stride, windup, reach, bright, back, time }) {
+  const sway = Math.sin(time * 5.2) * 2.2;
+  const lashReach = reach * 12 - windup * 6;
+  // Rooted thorny base clump
+  shape(ctx, bright ? FLASH : "#2d4c34", [[-10, 0], [-6, -7], [5, -7], [10, 0]], INK, 1);
+  // Sinuous curved vine torso stalk
+  line(ctx, INK, 7.6, [[0, -4], [-5 + sway * 0.5, -14], [3 + sway * 0.8, -23], [6 - windup * 4 + reach * 3, -30]]);
+  line(ctx, bright ? FLASH : "#4f844d", 4.6, [[0, -4], [-5 + sway * 0.5, -14], [3 + sway * 0.8, -23], [6 - windup * 4 + reach * 3, -30]]);
+  line(ctx, "#90c46c", 1.4, [[-1, -5], [-5 + sway * 0.5, -14], [2 + sway * 0.8, -23]]);
+  // Barbed crimson briar whip-vine arching forward
+  const tipX = 16 + lashReach + stride * 2;
+  const tipY = -12 - windup * 8 + reach * 3;
+  const whipPts = [[2 + sway * 0.6, -18], [9 + lashReach * 0.4, -27 - windup * 5], [14 + lashReach * 0.75, -20 - windup * 4], [tipX, tipY]];
+  line(ctx, INK, 3.8, whipPts);
+  line(ctx, bright ? FLASH : "#cc4450", 1.9, whipPts);
+  // Sharp barbed thorns along lash
+  shape(ctx, "#f07c82", [[whipPts[1][0], whipPts[1][1] - 1], [whipPts[1][0] - 2, whipPts[1][1] - 6], [whipPts[1][0] + 3, whipPts[1][1] - 1]]);
+  shape(ctx, "#f07c82", [[tipX - 3, tipY - 2], [tipX + 4, tipY + 1], [tipX - 1, tipY + 3]], INK, 0.75);
+  // Crimson blossom-maw head
+  const hx = 6 - windup * 4 + reach * 3;
+  const hy = -30;
+  shape(ctx, bright ? FLASH : "#b53644",
+    [[hx - 6, hy - 2], [hx - 3, hy - 7], [hx + 6, hy - 5], [hx + 8, hy], [hx + 4, hy + 4], [hx - 4, hy + 3]], INK, 1);
+  if (!back) {
+    shape(ctx, "#e8f2c8", [[hx + 3, hy - 3], [hx + 7, hy - 1], [hx + 3, hy + 1]]);
+    oval(ctx, "#ffe894", hx + 1, hy - 3, 1.3, 1.1);
+  }
+}
+
+// 26. Lantern Wisp — floating amber-gold iron foundry spirit-lantern with trailing flame ribbons
+function drawLanternWisp(ctx, { windup, reach, bright, time }) {
+  const wave = Math.sin(time * 9) * 2.5;
+  const glow = Math.max(0.5, 1 + windup * 0.6 + reach * 0.5);
+  // Trailing spirit-flame ribbons behind lantern
+  line(ctx, "rgba(255, 146, 54, 0.6)", 3.8, [[-4, -14], [-14, -17 + wave], [-22, -13 - wave * 0.7]]);
+  line(ctx, "#ffd470", 1.7, [[-4, -14], [-13, -16 + wave], [-20, -13 - wave * 0.7]]);
+  line(ctx, "rgba(255, 120, 40, 0.5)", 2.8, [[-3, -9], [-12, -8 - wave], [-18, -5 + wave * 0.5]]);
+  // Soft amber aura glow
+  oval(ctx, "rgba(255, 178, 72, 0.28)", 0, -18, 12 * glow, 13 * glow);
+  // Suspension ring at top
+  ctx.strokeStyle = "#b88a50";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, -33, 3.2, 0, TAU);
+  ctx.stroke();
+  // Foundry lantern roof cap
+  shape(ctx, bright ? FLASH : "#4a4044", [[-9, -26], [-5, -31], [5, -31], [9, -26]], INK, 1.05);
+  line(ctx, "#d8a862", 1.1, [[-7, -26.5], [7, -26.5]]);
+  // Blazing spirit flame glass core
+  shape(ctx, bright ? FLASH : "#ff9b34", [[-6, -26], [6, -26], [5, -12], [-5, -12]], INK, 1);
+  oval(ctx, "#fff3b8", 0, -19, Math.max(1.5, 3.1 * glow * 0.85), Math.max(2, 5.2 + wave * 0.3));
+  // Dark iron cage bars over glowing core
+  line(ctx, "#2c262a", 1.5, [[-6, -26], [-5, -12]]);
+  line(ctx, "#2c262a", 1.5, [[6, -26], [5, -12]]);
+  line(ctx, "#2c262a", 1.4, [[0, -26], [0, -12]]);
+  // Bottom foundry iron saucer base
+  shape(ctx, bright ? FLASH : "#4a4044", [[-7, -12], [7, -12], [4, -8], [-4, -8]], INK, 1);
+}
+
+// 27. Cinder Hound — lean charred-iron & magma hound with blazing spine ridges
+function drawCinderHound(ctx, { stride, windup, reach, bright, back, time }) {
+  const flare = Math.sin(time * 13) * 1.4 + windup * 2.5;
+  const lunge = reach * 4 - windup * 2;
+  // Trailing ember-smoke whip tail
+  line(ctx, INK, 3.2, [[-12, -10], [-19, -15 + flare * 0.4], [-24, -13]]);
+  line(ctx, "#ff8c3a", 1.5, [[-12, -10], [-19, -15 + flare * 0.4], [-23, -13]]);
+  // Lean iron clawed legs
+  line(ctx, INK, 3.6, [[-8, -6], [-12 - stride * 4, -2], [-14 - stride * 4, 0]]);
+  line(ctx, "#52464b", 1.8, [[-8, -6], [-12 - stride * 4, -2], [-13 - stride * 4, 0]]);
+  line(ctx, INK, 3.6, [[6, -6], [10 + stride * 4 + lunge, -2], [13 + stride * 4 + lunge, 0]]);
+  line(ctx, "#7a6868", 1.8, [[6, -6], [10 + stride * 4 + lunge, -2], [12 + stride * 4 + lunge, 0]]);
+  // Blazing spine flame ridges along back
+  shape(ctx, bright ? FLASH : "#ff7e2e",
+    [[-10, -12], [-12, -18 - flare * 0.5], [-6, -15], [-4, -23 - flare * 0.7],
+      [1, -16], [5, -21 - flare * 0.5], [8, -14]], INK, 0.8);
+  shape(ctx, "#ffe68c", [[-7, -14], [-4, -19 - flare * 0.4], [-1, -15], [4, -18 - flare * 0.3], [6, -14]]);
+  // Lean angular charred-iron body
+  shape(ctx, bright ? FLASH : ramp(ctx, -12, -16, 12, -4, ["#64565a", "#383036", "#1f1b20"]),
+    [[-13, -8], [-11, -14], [-1, -15], [9, -13], [14 + lunge, -10], [10, -5], [-9, -5]], INK, 1.1);
+  // Glowing molten rib-seam cracks
+  line(ctx, windup > 0.2 ? "#fff09c" : "#ff9b42", 1.2, [[-7, -9], [-2, -7], [4, -9]]);
+  // Forged iron wolf-skull head
+  shape(ctx, bright ? FLASH : "#5a4d52",
+    [[6, -14], [11, -18], [18 + lunge, -12], [14 + lunge, -7], [7, -8]], INK, 1);
+  if (!back) {
+    box(ctx, "#ffea94", 11, -14, 2.2, 1.5);
+    line(ctx, "#ff9938", 1.3, [[11, -9.5], [16 + lunge, -10]]);
+  }
+}
+
+// 28. Mirror Shard — stationary floating diamond prism turret with orbiting glass slivers and bright core
+function drawMirrorShard(ctx, { windup, reach, bright, time }) {
+  const pulse = Math.sin(time * 6) * 0.9 + windup * 2 + reach * 2;
+  // Back orbiting glass sliver
+  for (let i = 0; i < 3; i++) {
+    const a = time * 2.2 + (i * TAU) / 3;
+    const ox = Math.cos(a) * 14;
+    const oy = -18 + Math.sin(a) * 5;
+    if (Math.sin(a) < 0) {
+      shape(ctx, bright ? FLASH : "#a8f2f5", [[ox, oy - 4], [ox + 2.5, oy], [ox, oy + 4], [ox - 2.5, oy]], INK, 0.75);
+    }
+  }
+  // Primary elongated octahedron diamond prism
+  shape(ctx, bright ? FLASH : ramp(ctx, -9, -33, 9, -3, ["#d8ffff", "#6ec8d4", "#275766"]),
+    [[0, -34], [9, -18], [0, -3], [-9, -18]], INK, 1.15);
+  // Crisp faceted prism highlights
+  shape(ctx, "#e8ffff", [[0, -33], [0, -18], [-8, -18]]);
+  shape(ctx, "rgba(210, 180, 255, 0.5)", [[0, -33], [8, -18], [0, -18]]);
+  shape(ctx, "#469aa8", [[0, -18], [8, -18], [0, -4]]);
+  // Bright refracting central core
+  const coreR = Math.max(1.2, 3.2 + pulse * 0.45);
+  oval(ctx, "rgba(210, 255, 255, 0.5)", 0, -18, coreR + 2.5, coreR + 2.5);
+  oval(ctx, "#ffffff", 0, -18, coreR * 0.8, coreR * 0.8);
+  // Front orbiting glass slivers
+  for (let i = 0; i < 3; i++) {
+    const a = time * 2.2 + (i * TAU) / 3;
+    const ox = Math.cos(a) * 14;
+    const oy = -18 + Math.sin(a) * 5;
+    if (Math.sin(a) >= 0) {
+      shape(ctx, bright ? FLASH : "#d8ffff", [[ox, oy - 4.2], [ox + 2.6, oy], [ox, oy + 4.2], [ox - 2.6, oy]], INK, 0.75);
+    }
+  }
+}
+
+// 29. Choir Acolyte — hovering ash-and-gilt hooded cantor with tall bell-staff and pale healing halo
+function drawChoirAcolyte(ctx, { windup, reach, bright, back, time }) {
+  const pulse = Math.sin(time * 5.2) * 1.1 + (windup + reach) * 2.2;
+  // Pale healing halo behind hood
+  oval(ctx, "rgba(246, 232, 182, 0.25)", 0, -29, 10 + pulse * 0.35, 10 + pulse * 0.35);
+  ctx.strokeStyle = windup > 0.15 ? "#fff6c8" : "#e8d292";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0, -34, 7.5, 2.3, -0.08, 0, TAU);
+  ctx.stroke();
+  // Slender hovering ash-and-gilt robes
+  shape(ctx, bright ? FLASH : ramp(ctx, -8, -30, 8, -4, ["#72686c", "#473f46", "#262127"]),
+    [[-8, -7], [-7, -21], [0, -30], [7, -21], [8, -7], [4, -4], [0, -8], [-4, -4]], INK, 1.05);
+  // Gilt liturgical stole & hem trim
+  shape(ctx, "#d8b46c", [[-2.5, -22], [2.5, -22], [3, -7], [0, -10], [-3, -7]]);
+  line(ctx, "#d8b46c", 1.1, [[-7, -8], [0, -10], [7, -8]]);
+  // Peaked ash hood & dark recessed face
+  shape(ctx, bright ? FLASH : "#564d52", [[-5.5, -22], [-4.5, -29], [0, -33], [4.5, -29], [5.5, -22]], INK, 0.95);
+  if (!back) {
+    oval(ctx, "#211b21", 0, -25, 3.8, 3.6);
+    box(ctx, "#f5efc8", -2.2, -25.5, 1.5, 1.2);
+    box(ctx, "#f5efc8", 0.9, -25.5, 1.5, 1.2);
+  }
+  // Tall gilt bell-staff with swinging bell
+  const sway = Math.sin(time * 7) * 1.3 + reach * 2;
+  line(ctx, INK, 3.2, [[9, -6], [11, -33]]);
+  line(ctx, "#cca25a", 1.5, [[9, -6], [11, -33]]);
+  shape(ctx, bright ? FLASH : "#e6c478",
+    [[11, -34], [14 + sway * 0.3, -29], [15.5 + sway * 0.5, -26], [7 + sway * 0.5, -26], [8.5 + sway * 0.3, -29]], INK, 0.85);
+  oval(ctx, windup > 0.2 ? "#ffffff" : "#f6e5aa", 11.2 + sway * 0.5, -25.5, 1.6, 1.6);
+}
+
+// 30. Belfry Shade — ghostly soot-and-ember belfry assassin with cracked mask and curved blade
+function drawBelfryShade(ctx, { windup, reach, bright, back, time }) {
+  const drift = Math.sin(time * 8) * 1.8;
+  // Shredded hovering soot-and-ember cloak
+  shape(ctx, bright ? FLASH : ramp(ctx, -10, -29, 10, -4, ["#5a4d52", "#342b33", "#19151c"]),
+    [[-10, -7], [-11, -18], [-6, -28], [5, -28], [10, -18], [9, -8],
+      [6, -4 + drift * 0.4], [2, -9], [-2, -3 - drift * 0.4], [-6, -9]], INK, 1.1);
+  // Smoldering ember hem glow
+  line(ctx, "#e87038", 1.3, [[-9, -8], [-6, -9], [-2, -4 - drift * 0.4], [2, -9], [6, -5 + drift * 0.4], [9, -8]]);
+  // Cracked pale belfry mask
+  shape(ctx, bright ? FLASH : "#dfd1c4", [[-4.5, -27], [4.5, -27], [5.5, -20], [0, -16], [-5.5, -20]], INK, 0.95);
+  // Glowing ember crack running down mask
+  line(ctx, "#ff8b3d", 1.1, [[1.5, -26.5], [-0.5, -22], [1, -18]]);
+  if (!back) {
+    box(ctx, windup > 0.2 ? "#fff4a6" : "#ff9b42", -3.2, -23, 2.2, 1.4);
+    box(ctx, windup > 0.2 ? "#fff4a6" : "#ff9b42", 1.4, -23, 2.2, 1.4);
+  }
+  // Sweeping curved soot-steel sickle blade
+  const slash = reach * 8 - windup * 4;
+  line(ctx, INK, 3.2, [[4, -14], [11 + slash * 0.6, -15], [17 + slash, -20]]);
+  shape(ctx, bright ? FLASH : "#c8bfb8",
+    [[8 + slash * 0.5, -14], [16 + slash, -22], [19 + slash, -16], [14 + slash * 0.8, -11], [10 + slash * 0.5, -12]], INK, 0.85);
+  line(ctx, "#ff9946", 0.9, [[12 + slash * 0.7, -16], [17 + slash, -19]]);
+}
+
+// 31. Ember Herald — tall robed cinder-trumpeter with bronze brazier-horn and smoldering mantle
+function drawEmberHerald(ctx, { stride, windup, reach, bright, back, time }) {
+  const puff = Math.sin(time * 10) * 1.1 + windup * 2.8 + reach * 3;
+  // Tall flared cinder robes
+  shape(ctx, bright ? FLASH : ramp(ctx, -10, -35, 10, -2, ["#6e3b3c", "#3e2226", "#201318"]),
+    [[-10 - stride, -2], [-9, -20], [-6, -34], [6, -34], [9, -20], [10 + stride, -2], [4, -4], [-4, -4]], INK, 1.15);
+  // Smoldering ember mantle collar & shoulder drape
+  shape(ctx, bright ? FLASH : "#562e2f",
+    [[-12, -21], [-10, -30], [0, -32], [10, -30], [12, -21], [6, -19], [0, -23], [-6, -19]], INK, 1);
+  line(ctx, "#eb7636", 1.5, [[-11, -21.5], [-6, -19.5], [0, -23.5], [6, -19.5], [11, -21.5]]);
+  // Narrow mitre-like ash hood
+  shape(ctx, bright ? FLASH : "#4c3f42", [[-5, -32], [-4, -41], [0, -44], [4, -41], [5, -32]], INK, 1);
+  line(ctx, "#d8a862", 1.1, [[0, -42], [0, -33]]);
+  if (!back) {
+    box(ctx, "#ffb252", -3, -36, 2, 1.4);
+    box(ctx, "#ffb252", 1, -36, 2, 1.4);
+  }
+  // Long upturned bronze brazier-horn
+  const tilt = windup * -3 + reach * 2;
+  line(ctx, INK, 4.2, [[3, -29], [16, -30 + tilt]]);
+  line(ctx, "#b88950", 2.2, [[3, -29], [16, -30 + tilt]]);
+  // Flared brazier bell
+  shape(ctx, bright ? FLASH : "#d8ac6c",
+    [[14, -32 + tilt], [22, -37 + tilt], [23, -25 + tilt], [14, -28 + tilt]], INK, 0.95);
+  // Blazing embers inside horn bell
+  const emberR = Math.max(1.2, 2.5 + puff * 0.45);
+  oval(ctx, "rgba(255, 138, 52, 0.45)", 23, -31 + tilt, emberR + 2, emberR + 2.5);
+  oval(ctx, windup > 0.2 || reach > 0.2 ? "#fff4a8" : "#ff9b42", 22.5, -31 + tilt, emberR * 0.7, emberR * 0.95);
+}
+
 const ENEMY_DRAWERS = {
   shade: drawShade,
   runner: drawRunner,
@@ -596,10 +1001,33 @@ const ENEMY_DRAWERS = {
   rootbinder: drawRootbinder,
   keeper: drawKeeper,
   glassSentinel: drawGlassSentinel,
-  ashenRegent: drawAshenRegent
+  ashenRegent: drawAshenRegent,
+  briarLeaper: drawBriarLeaper,
+  aegisKnight: drawAegisKnight,
+  gloomStalker: drawGloomStalker,
+  prismSniper: drawPrismSniper,
+  briarGuard: drawBriarGuard,
+  sporeBulb: drawSporeBulb,
+  thornLasher: drawThornLasher,
+  lanternWisp: drawLanternWisp,
+  cinderHound: drawCinderHound,
+  mirrorShard: drawMirrorShard,
+  choirAcolyte: drawChoirAcolyte,
+  belfryShade: drawBelfryShade,
+  emberHerald: drawEmberHerald
 };
 
-const HOVER_TYPES = new Set(["hexer", "mender", "ashCaster"]);
+const HOVER_TYPES = new Set([
+  "hexer",
+  "mender",
+  "ashCaster",
+  "prismSniper",
+  "lanternWisp",
+  "mirrorShard",
+  "choirAcolyte",
+  "belfryShade",
+  "emberHerald"
+]);
 const SHADOW_WIDTHS = {
   ashenRegent: 22,
   keeper: 20,
@@ -609,21 +1037,38 @@ const SHADOW_WIDTHS = {
   eliteStonebreaker: 17,
   warden: 16,
   stonebreaker: 16,
-  belfryLancer: 15
+  aegisKnight: 16,
+  belfryLancer: 15,
+  briarLeaper: 14,
+  cinderHound: 14,
+  briarGuard: 13,
+  sporeBulb: 13,
+  emberHerald: 13,
+  thornLasher: 12,
+  gloomStalker: 12,
+  prismSniper: 11,
+  choirAcolyte: 11,
+  belfryShade: 11,
+  lanternWisp: 10,
+  mirrorShard: 10
 };
 const CUE_HEIGHTS = {
   ashenRegent: 55,
   glassSentinel: 54,
   rootbinder: 53,
   keeper: 52,
-  gateWarden: 46
+  gateWarden: 46,
+  emberHerald: 46,
+  aegisKnight: 43,
+  choirAcolyte: 40
 };
 
 export const enemySpriteTypes = Object.keys(ENEMY_DRAWERS);
 
 export function drawEnemy(ctx, x, y, { angle = Math.PI / 2, moving = false, walk = 0, time = 0,
     flash = 0, windup = 0, strike = 0, dead = 0, variant = 0, type = "shade",
-    bossPhase = 0, charging = false, exposed = false, slowed = false } = {}) {
+    bossPhase = 0, charging = false, exposed = false, slowed = false,
+    resonant = false, warded = false } = {}) {
   if (dead >= 1) return;
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
@@ -651,10 +1096,11 @@ export function drawEnemy(ctx, x, y, { angle = Math.PI / 2, moving = false, walk
 
   ctx.scale(turn, 1);
   const drawForm = ENEMY_DRAWERS[type] ?? drawShade;
+  const hover = type !== "shade" && HOVER_TYPES.has(type) ? 4 + Math.sin(time * 4 + variant) * 2.2 : 0;
   if (type === "shade") {
     drawShade(ctx, { dx, dy, turn, push, bob, windup, reach, stride, bright, back, side, dead, variant });
   } else {
-    const hover = HOVER_TYPES.has(type) ? 4 + Math.sin(time * 4 + variant) * 2.2 : 0;
+    ctx.save();
     ctx.translate(dx * push * turn, bob + dy * push + crumple - hover);
     drawForm(ctx, { type, stride, windup, reach, bright, back, side, time, bossPhase });
     if (charging || exposed || bossPhase > 0) {
@@ -662,6 +1108,49 @@ export function drawEnemy(ctx, x, y, { angle = Math.PI / 2, moving = false, walk
       line(ctx, exposed ? "#f8e9a8" : charging ? "#ffb469" : "#eab9a5", 2,
         [[-9, cueY], [0, cueY - 4 - bossPhase], [9, cueY]]);
     }
+    ctx.restore();
+  }
+
+  if (resonant || warded) {
+    ctx.save();
+    ctx.translate(dx * push * turn, bob + dy * push + crumple - hover);
+    if (resonant) {
+      const rx = Math.max(8, shadowWidth + 3);
+      const ry = 6.2;
+      const centerY = -17;
+      ctx.strokeStyle = "rgba(110, 224, 255, 0.52)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.ellipse(0, centerY, rx, ry, -0.08, 0, TAU);
+      ctx.stroke();
+      for (let i = 0; i < 3; i++) {
+        const orbit = time * 3.1 + variant + (i * TAU) / 3;
+        const ox = Math.cos(orbit) * rx;
+        const oy = centerY + Math.sin(orbit) * ry;
+        shape(ctx, "#8ef0ff", [[ox, oy - 3.6], [ox + 2.6, oy], [ox, oy + 3.6], [ox - 2.6, oy]], "#e8fdff", 0.75);
+      }
+    }
+    if (warded) {
+      const wx = shadowWidth + 3.5;
+      const pulse = 0.78 + Math.sin(time * 8 + variant) * 0.14;
+      ctx.save();
+      ctx.globalAlpha *= pulse;
+      ctx.beginPath();
+      ctx.moveTo(wx - 2.5, -31);
+      ctx.quadraticCurveTo(wx + 6.5, -17, wx - 2.5, -3);
+      ctx.quadraticCurveTo(wx + 1.5, -17, wx - 2.5, -31);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(130, 214, 245, 0.34)";
+      ctx.fill();
+      ctx.strokeStyle = "#b8f0ff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(wx - 2, -30);
+      ctx.quadraticCurveTo(wx + 5.8, -17, wx - 2, -4);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
   }
   ctx.restore();
 }
