@@ -75,7 +75,7 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
   };
   const keys = new Set<string>();
   const pressed = new Set<string>();
-  const pointers = new Map<number, "attack" | "rush" | "bell">();
+  const pointers = new Map<number, { action: "attack" | "rush" | "bell"; touch: boolean }>();
   const gameplayTouchZones = [moveZone, ...Object.values(buttons)];
   let stickPointer: number | null = null;
   let stickOrigin: { x: number; y: number; radius: number } | undefined;
@@ -135,8 +135,33 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     if (event.isTrusted && !blurred && !document.hidden && !screen.hidden) setMode(mode);
   }
 
+  function capturePointer(element: HTMLElement, pointerId: number) {
+    try {
+      element.setPointerCapture(pointerId);
+    } catch {
+      // Some touch browsers reject capture during edge gestures or teardown.
+    }
+  }
+
   function releasePointer(element: HTMLElement, pointerId: number) {
-    if (element.hasPointerCapture(pointerId)) element.releasePointerCapture(pointerId);
+    try {
+      if (element.hasPointerCapture(pointerId)) element.releasePointerCapture(pointerId);
+    } catch {
+      // Capture may already be gone when reconciling a dropped touch.
+    }
+  }
+
+  function finishButtonPointer(pointerId: number, canceled: boolean, event?: PointerEvent) {
+    const entry = pointers.get(pointerId);
+    if (!entry) return;
+    const { action } = entry;
+    pointers.delete(pointerId);
+    if (action === "rush") {
+      if (!canceled && event) aimRush(event);
+      endRush(`pointer:${pointerId}`, canceled);
+    }
+    if (![...pointers.values()].some(item => item.action === action)) buttons[action].classList.remove("active");
+    releasePointer(buttons[action], pointerId);
   }
 
   function releaseStick() {
@@ -177,7 +202,7 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     dodgeDirection = null;
     const captures = [...pointers];
     pointers.clear();
-    for (const [pointerId, action] of captures) releasePointer(buttons[action], pointerId);
+    for (const [pointerId, { action }] of captures) releasePointer(buttons[action], pointerId);
     for (const button of Object.values(buttons)) button.classList.remove("active");
     resetPad(findPad(), true);
   }
@@ -242,7 +267,7 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     const input: InputActions = {
       x: movement.x,
       y: movement.y,
-      attackHeld: Boolean(held("KeyJ", "Space") || [...pointers.values()].includes("attack") || gamepad.attackHeld),
+      attackHeld: Boolean(held("KeyJ", "Space") || [...pointers.values()].some(entry => entry.action === "attack") || gamepad.attackHeld),
       attackPressed: pressed.has("attack") || Boolean(gamepad.attackPressed),
       rushPressed,
       rushHeld: rushOwner !== null,
@@ -318,6 +343,7 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     blurred = false;
   });
   listen(document, "visibilitychange", resetHeld);
+  listen(window, "pagehide", resetHeld);
   listen(window, "resize", resetHeld);
   listen(window, "pointerdown", event => {
     if (event.isTrusted && event.pointerType === "mouse") onGesture?.(event);
@@ -339,9 +365,26 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     }
   }
 
+  function reconcileTouches(event: TouchEvent, canceled: boolean) {
+    const touches = Array.from(event.touches || []);
+    if (stickPointer !== null && !touches.some(touch => moveZone.contains(touch.target as Node))) {
+      if (!canceled) finishPulse(event.timeStamp);
+      else activePulse = lastPulse = null;
+      releaseStick();
+    }
+    const released = [...pointers].filter(([, entry]) =>
+      entry.touch && !touches.some(touch => buttons[entry.action].contains(touch.target as Node)));
+    for (const [pointerId] of released) finishButtonPointer(pointerId, canceled);
+  }
+
   // Safari can start its gesture recognizer when the other thumb lands on a different control.
   listen(document, "touchstart", preventGameplayZoom, { passive: false });
   listen(document, "touchmove", preventGameplayZoom, { passive: false });
+  listen(document, "touchend", event => reconcileTouches(event, false));
+  listen(document, "touchcancel", event => reconcileTouches(event, true));
+  for (const zone of gameplayTouchZones) {
+    listen(zone, "contextmenu", event => event.preventDefault());
+  }
 
   function finishPulse(timeStamp: number) {
     if (!activePulse) return;
@@ -393,10 +436,32 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     updatePulse(dx, dy, radius, event.timeStamp);
   }
 
+  listen(window, "pointermove", event => {
+    if (event.pointerId === stickPointer) moveStick(event);
+    if (pointers.get(event.pointerId)?.action === "rush") aimRush(event);
+  });
+  for (const type of ["pointerup", "pointercancel"]) {
+    listen(window, type, event => {
+      if (event.pointerId === stickPointer) {
+        if (type === "pointerup") finishPulse(event.timeStamp);
+        else activePulse = lastPulse = null;
+        releaseStick();
+      }
+      if (pointers.has(event.pointerId)) finishButtonPointer(event.pointerId, type !== "pointerup", event);
+    });
+  }
+
   listen(moveZone, "pointerdown", event => {
-    if (event.pointerType !== "touch" || event.button !== 0 || stickPointer !== null) return;
+    if (event.pointerType !== "touch" || event.button !== 0) return;
+    if (stickPointer !== null) {
+      let captured = false;
+      try { captured = moveZone.hasPointerCapture(stickPointer); } catch { captured = false; }
+      if (captured) return;
+      activePulse = lastPulse = null;
+      releaseStick();
+    }
     event.preventDefault();
-    moveZone.setPointerCapture(event.pointerId);
+    capturePointer(moveZone, event.pointerId);
     stickPointer = event.pointerId;
     joystick.classList.add("active");
     const rect = joystick.getBoundingClientRect();
@@ -404,40 +469,27 @@ export function createInput({ onSound, onReset, onGesture, onClear, onModeChange
     stickOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, radius };
     moveStick(event);
   });
-  listen(moveZone, "pointermove", moveStick);
-  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-    listen(moveZone, type, event => {
-      if (event.pointerId !== stickPointer) return;
-      if (type === "pointerup") finishPulse(event.timeStamp);
-      else activePulse = lastPulse = null;
-      releaseStick();
-    });
-  }
+  listen(moveZone, "lostpointercapture", event => {
+    if (event.pointerId !== stickPointer) return;
+    activePulse = lastPulse = null;
+    releaseStick();
+  });
 
   for (const [action, button] of Object.entries(buttons) as ["attack" | "rush" | "bell", HTMLElement][]) {
     listen(button, "pointerdown", event => {
       if (event.button !== 0) return;
       event.preventDefault();
-      button.setPointerCapture(event.pointerId);
-      pointers.set(event.pointerId, action);
+      capturePointer(button, event.pointerId);
+      pointers.set(event.pointerId, { action, touch: event.pointerType === "touch" });
       button.classList.add("active");
       if (action === "rush") beginRush(`pointer:${event.pointerId}`,
         event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : undefined);
       else pressed.add(action);
     });
-    if (action === "rush") listen(button, "pointermove", aimRush);
-    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-      listen(button, type, event => {
-        if (pointers.get(event.pointerId) !== action) return;
-        pointers.delete(event.pointerId);
-        if (action === "rush") {
-          if (type === "pointerup") aimRush(event);
-          endRush(`pointer:${event.pointerId}`, type !== "pointerup");
-        }
-        if (![...pointers.values()].includes(action)) button.classList.remove("active");
-        releasePointer(button, event.pointerId);
-      });
-    }
+    listen(button, "lostpointercapture", event => {
+      if (pointers.get(event.pointerId)?.action !== action) return;
+      finishButtonPointer(event.pointerId, true);
+    });
     listen(button, "click", event => {
       if (event.detail !== 0) return;
       if (action === "rush") {

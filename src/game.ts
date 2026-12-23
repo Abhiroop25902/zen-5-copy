@@ -12,6 +12,7 @@ type Run = { floor: number; score: number; difficulty: Difficulty; mode: GameMod
 type ArenaPoint = { x: number; y: number };
 type ImpactRing = ArenaPoint & { radius: number; age: number; duration: number; color: string;
   fixedRadius?: boolean; angle?: number; lane?: number };
+type Afterimage = { x: number; y: number; angle: number; phase: number; life: number; maxLife: number };
 
 interface GameServices {
   document: Document;
@@ -101,9 +102,12 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   const approaches = [0, 0, -0.95, 0.95, -1.65, 1.65];
   const hurtDuration = 0.29;
   const enemyStrikeDuration = 0.18;
+  const dodgeGhostPhases = [0.08, 0.34, 0.62];
+  const dodgeCurve = (u: number) => 0.72 * (1 - (1 - u) ** 2) + 0.28 * u;
   let run: Run;
   let player, enemies, boss, projectiles, hazards, particles, numbers;
   let rings: ImpactRing[];
+  let afterimages: Afterimage[];
   let engaged: boolean;
   let time: number, announcement: number, hitPause: number, shake: number, attackBuffer: number, rushBuffer: number;
   let lastTimestamp: number | undefined;
@@ -172,6 +176,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     projectiles = [];
     hazards = [];
     rings = [];
+    afterimages = [];
     particles = [];
     numbers = [];
     hud.notice = "";
@@ -245,6 +250,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     player.dodge = null;
     projectiles = [];
     hazards = [];
+    afterimages = [];
     hud.notice = "";
     hudDirty = true;
   }
@@ -358,6 +364,27 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     }
   }
 
+  function spawnDashDust(x: number, y: number, angle: number) {
+    const colors = ["#d8d2b6", "#a9aa92", "#7f8875"];
+    for (let i = 0; i < 6; i++) {
+      const heading = angle + Math.PI + (Math.random() - 0.5) * 1.4;
+      const speed = 16 + Math.random() * 40;
+      const life = 0.14 + Math.random() * 0.16;
+      particles.push({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y - 2 + (Math.random() - 0.5) * 3,
+        vx: Math.cos(heading) * speed,
+        vy: Math.sin(heading) * speed * groundY - 8 - Math.random() * 12,
+        color: colors[i % colors.length], life, maxLife: life, size: i % 2 === 0 ? 3 : 2
+      });
+    }
+  }
+
+  function attackSpec(attack) {
+    return attack.skill ? skillAttacks[attack.skill]
+      : attack.kind === "dash" ? skills.dashAttack : attacks[attack.step];
+  }
+
   function damageNumber(actor, damage, kind) {
     const value = String(damage);
     numbers.push({ x: actor.x, y: actor.y - 26, value, life: 0.70, kind });
@@ -447,7 +474,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   }
 
   function strike(attack) {
-    const spec = attack.skill ? skillAttacks[attack.skill] : attacks[attack.step];
+    const spec = attackSpec(attack);
     const bell = attack.skill === "bell";
     if (bell) {
       rings.push({ x: player.x, y: player.y, radius: spec.reach, age: 0, duration: 0.30, color: "#e5e8a6", fixedRadius: true });
@@ -481,11 +508,11 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     return lo;
   }
 
-  function traceRush(angle: number, advance: number) {
+  function traceRush(angle: number, advance: number, pushing?: Set<any>) {
     const spec = skillAttacks.rush;
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
-    const candidates: { enemy: (typeof enemies)[number]; contact: number; armored: boolean }[] = [];
+    const candidates: { enemy: (typeof enemies)[number]; contact: number; clearance: number; armored: boolean }[] = [];
     let travel = wallTravel(player, dx, dy * groundY, advance);
     for (const enemy of enemies) {
       if (enemy.health <= 0 || enemy.retreat > 0) continue;
@@ -493,27 +520,34 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       const y = (enemy.y - player.y) / groundY;
       const along = x * dx + y * dy;
       const across = y * dx - x * dy;
+      const alreadyPushing = Boolean(pushing?.has(enemy));
+      if (!alreadyPushing && (along < 0 || Math.abs(across) > spec.halfWidth)) continue;
       const contact = Math.max(0, along - spec.shieldOffset);
-      if (along < 0 || Math.abs(across) > spec.halfWidth || contact > travel) continue;
+      if (contact > travel) continue;
       const armored = frontalArmor(enemy);
-      candidates.push({ enemy, contact, armored });
-      if (armored && enemy.windup > 0) travel = contact;
-      else travel = Math.min(travel, contact + wallTravel(enemy, dx, dy * groundY, travel - contact));
+      const clearance = armored && enemy.windup > 0 ? 0 : Math.max(0, spec.shieldOffset - along);
+      candidates.push({ enemy, contact, clearance, armored });
+      if (armored && enemy.windup > 0) {
+        travel = Math.min(travel, contact);
+      } else {
+        const enemySpace = wallTravel(enemy, dx, dy * groundY, travel - contact + clearance);
+        travel = Math.min(travel, contact + Math.max(0, enemySpace - clearance));
+      }
     }
     return { travel, dx, dy, candidates };
   }
 
   function moveRush(attack, advance: number) {
     if (advance <= 0 || attack.stopped) return;
-    const { travel, dx, dy, candidates } = traceRush(attack.angle, advance);
+    const { travel, dx, dy, candidates } = traceRush(attack.angle, advance, attack.pushing);
     const spec = skillAttacks.rush;
     attack.stopped = travel < advance - 0.02;
     let hit = false;
     let defeated = false;
-    for (const { enemy, contact, armored } of candidates) {
+    for (const { enemy, contact, clearance, armored } of candidates) {
       if (contact > travel) continue;
       const alreadyHit = attack.hit.has(enemy);
-      const push = travel - contact;
+      const desiredPush = travel - contact + clearance;
       if (!alreadyHit) {
         attack.hit.add(enemy);
         hit = true;
@@ -527,6 +561,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         player.y = y;
       }
       if (!(armored && enemy.windup > 0) && enemy.health > 0) {
+        const push = Math.min(wallTravel(enemy, dx, dy * groundY, desiredPush), desiredPush);
         attack.pushing.add(enemy);
         enemy.vx = enemy.vy = 0;
         enemy.x += dx * push;
@@ -551,6 +586,15 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     player.attack = attackPose(attackStep, angle);
     player.comboWindow = 0;
     attackBuffer = 0;
+  }
+
+  function startDashAttack(angle: number) {
+    player.angle = angle;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    if (Math.abs(Math.abs(dx) - Math.abs(dy)) > 0.12) player.horizontal = Math.abs(dx) > Math.abs(dy);
+    player.attack = { kind: "dash", step: 0, angle, elapsed: 0, phase: 0, contact: skills.dashAttack.contact };
+    player.comboWindow = attackBuffer = 0;
   }
 
   function startSkill(skill: "rush" | "bell", angle = player.angle) {
@@ -609,7 +653,11 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
           if (Math.abs(Math.abs(ddx) - Math.abs(ddy)) > 0.12) player.horizontal = Math.abs(ddx) > Math.abs(ddy);
         }
         player.walkAngle = player.angle;
-        player.dodge = { angle: player.angle, elapsed: 0, moved: false };
+        player.dodge = { angle: player.angle, elapsed: 0, phase: 0, moved: false, done: false,
+          dashAttack: actions.attackPressed, nextGhost: 0 };
+        if (actions.attackPressed) attackBuffer = 0;
+        arenaAudio.play("dodge");
+        if (!reducedMotion.matches) spawnDashDust(player.x, player.y, player.dodge.angle);
       }
       else if (rushAimAngle === undefined && (attackBuffer > 0 || actions.attackHeld)) startAttack();
     }
@@ -619,18 +667,30 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     const attack = player.attack;
     const dodge = player.dodge;
     if (dodge) {
+      if (actions.attackPressed) {
+        dodge.dashAttack = true;
+        attackBuffer = 0;
+      }
       const spec = skills.dodge;
+      const prevPhase = dodge.elapsed / spec.duration;
       const movingTime = Math.min(dt, spec.duration - dodge.elapsed);
       dodge.elapsed += movingTime;
+      dodge.phase = dodge.elapsed / spec.duration;
+      while (!reducedMotion.matches && dodge.nextGhost < dodgeGhostPhases.length
+        && dodge.phase >= dodgeGhostPhases[dodge.nextGhost]) {
+        afterimages.push({ x, y, angle: dodge.angle, phase: dodge.phase, life: 0.16, maxLife: 0.16 });
+        dodge.nextGhost++;
+      }
       const sx = Math.cos(dodge.angle);
       const sy = Math.sin(dodge.angle) * groundY;
-      const distance = wallTravel(player, sx, sy, spec.distance * movingTime / spec.duration);
+      const stepDistance = spec.distance * (dodgeCurve(dodge.phase) - dodgeCurve(prevPhase));
+      const distance = wallTravel(player, sx, sy, stepDistance);
       player.x += sx * distance;
       player.y += sy * distance;
       dodge.moved = distance > 0.02;
       dodge.done = dodge.elapsed >= spec.duration || (movingTime > 0 && !dodge.moved);
     } else if (attack) {
-      const spec = attack.skill ? skillAttacks[attack.skill] : attacks[attack.step];
+      const spec = attackSpec(attack);
       const previousPhase = attack.phase;
       attack.elapsed += dt;
       attack.phase = Math.min(1, attack.elapsed / spec.duration);
@@ -653,6 +713,10 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         if (attack.step === riseStep) {
           // The rising strike commits to the landing in the same direction.
           player.attack = attackPose(landStep, attack.angle);
+        } else if (attack.kind === "dash") {
+          player.previousStep = 0;
+          player.comboWindow = 0.31;
+          player.attack = null;
         } else if (attack.skill) {
           player.attack = null;
         } else {
@@ -999,7 +1063,11 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         updateProjectiles(dt);
         // The final Rush update is protected until enemy attacks and projectiles resolve.
         if (player.attack?.skill === "rush" && player.attack.phase === 1) player.attack = null;
-        if (player.dodge?.done) player.dodge = null;
+        if (player.dodge?.done) {
+          const queued = player.dodge.dashAttack ? player.dodge.angle : null;
+          player.dodge = null;
+          if (queued !== null && player.health > 0 && !player.hurt) startDashAttack(queued);
+        }
         separate();
         if (player.health > 0 && !player.attack && enemies.every(enemy => enemy.health === 0)) clearFloor();
       }
@@ -1011,6 +1079,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
 
     for (const ring of rings) ring.age += dt;
     rings = rings.filter(ring => ring.age < ring.duration);
+    for (const ghost of afterimages) ghost.life -= dt;
+    afterimages = afterimages.filter(ghost => ghost.life > 0);
     for (const particle of particles) {
       particle.life -= dt;
       particle.x += particle.vx * dt;
@@ -1111,6 +1181,84 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     ctx.restore();
   }
 
+  function drawRushShield(attack) {
+    const spec = skillAttacks.rush;
+    const contact = spec.contact;
+    const phase = attack.phase;
+    const alpha = phase < 0.12 ? phase / 0.12 : phase <= contact ? 1 : 1 - (phase - contact) / (1 - contact);
+    if (alpha <= 0.01) return;
+    const { angle } = attack;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const halfWidth = spec.halfWidth;
+    const offset = spec.shieldOffset;
+    const impact = attack.impact ? 0.25 : 0;
+
+    // Ground-plane contact arc matching exact push width (-halfWidth..+halfWidth) at shieldOffset.
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.scale(1, groundY);
+    ctx.rotate(angle);
+    ctx.globalAlpha = alpha * (0.48 + impact);
+    ctx.beginPath();
+    ctx.moveTo(offset - 3, -halfWidth);
+    ctx.quadraticCurveTo(offset + 4, 0, offset - 3, halfWidth);
+    ctx.lineTo(offset + 1, halfWidth);
+    ctx.quadraticCurveTo(offset + 8, 0, offset + 1, -halfWidth);
+    ctx.closePath();
+    ctx.fillStyle = attack.impact ? "#fff4be" : "#e7e89b";
+    ctx.fill();
+    ctx.strokeStyle = "#fff9dc";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(offset, -halfWidth);
+    ctx.quadraticCurveTo(offset + 6, 0, offset, halfWidth);
+    ctx.stroke();
+    ctx.restore();
+
+    // Upright curved energy shield wall centered ahead of the Paladin.
+    const cx = player.x + dx * offset;
+    const cy = player.y + dy * offset * groundY;
+    const perpX = -dy;
+    const perpY = dx * groundY;
+    const lx = cx - perpX * halfWidth;
+    const ly = cy - perpY * halfWidth;
+    const rx = cx + perpX * halfWidth;
+    const ry = cy + perpY * halfWidth;
+    const bulgeX = dx * 5;
+    const bulgeY = dy * 5 * groundY;
+    const height = 24;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - 2);
+    ctx.quadraticCurveTo(cx + bulgeX, cy + bulgeY - 2, rx, ry - 2);
+    ctx.lineTo(rx, ry - height);
+    ctx.quadraticCurveTo(cx + bulgeX, cy + bulgeY - height - 3, lx, ly - height);
+    ctx.closePath();
+    ctx.fillStyle = attack.impact ? "rgba(255, 244, 186, 0.42)" : "rgba(182, 226, 152, 0.30)";
+    ctx.fill();
+    ctx.strokeStyle = attack.impact ? "#ffffff" : "#fff3bd";
+    ctx.lineWidth = attack.impact ? 1.8 : 1.3;
+    ctx.stroke();
+
+    // Bright upper energy rim and central chevron crest.
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - height + 3);
+    ctx.quadraticCurveTo(cx + bulgeX, cy + bulgeY - height, rx, ry - height + 3);
+    ctx.strokeStyle = "rgba(255, 251, 224, 0.72)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + bulgeX * 0.6, cy + bulgeY * 0.6 - 5);
+    ctx.lineTo(cx + bulgeX * 0.9, cy + bulgeY * 0.9 - height * 0.58);
+    ctx.lineTo(cx + bulgeX * 0.6, cy + bulgeY * 0.6 - height + 1);
+    ctx.strokeStyle = "rgba(255, 248, 214, 0.85)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawSkillEffects() {
     if (rushAimAngle !== undefined && !player.attack && !player.dodge) drawRushPreview(rushAimAngle);
     const attack = player.attack;
@@ -1127,6 +1275,27 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         ctx.beginPath();
         ctx.moveTo(player.x - dx * 7 + dy * offset, player.y - dy * 7 - dx * offset - 4);
         ctx.lineTo(player.x - dx * 25 + dy * offset, player.y - dy * 25 - dx * offset - 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (player.dodge && !reducedMotion.matches) {
+      const dx = Math.cos(player.dodge.angle);
+      const dy = Math.sin(player.dodge.angle) * groundY;
+      const fade = Math.max(0, 1 - player.dodge.phase * 0.75);
+      ctx.save();
+      ctx.lineCap = "round";
+      for (const [offset, height, length, color, opacity] of [
+        [-7, 17, 18, "#cbe2c0", 0.45],
+        [-2, 10, 24, "#eaf4dc", 0.7],
+        [4, 15, 20, "#eaf4dc", 0.6],
+        [8, 7, 15, "#cbe2c0", 0.4]
+      ] as const) {
+        ctx.globalAlpha = fade * opacity;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = offset === -2 ? 1.5 : 1.1;
+        ctx.beginPath();
+        ctx.moveTo(player.x - dx * 6 + dy * offset, player.y - dy * 6 - dx * offset - height);
+        ctx.lineTo(player.x - dx * (6 + length) + dy * offset, player.y - dy * (6 + length) - dx * offset - height);
         ctx.stroke();
       }
       ctx.restore();
@@ -1161,12 +1330,20 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     }
     enemies.forEach(drawWarning);
     drawSkillEffects();
+    for (const ghost of afterimages) {
+      drawPlayer(ctx, ghost.x, ghost.y, {
+        angle: ghost.angle, dodge: { angle: ghost.angle, phase: ghost.phase },
+        ghost: (ghost.life / ghost.maxLife) * 0.42
+      });
+    }
     const actors = [player, ...enemies].sort((a, b) => a.y - b.y);
     for (const actor of actors) {
       if (actor === player) {
-        const { walkAngle, moving, speed, walk, attack, flash, hurt } = player;
+        const { walkAngle, moving, speed, walk, attack, dodge, flash, hurt } = player;
+        if (attack?.skill === "rush" && Math.sin(attack.angle) < -0.5) drawRushShield(attack);
         if (attack && Math.sin(attack.angle) < -0.5) drawSwing(ctx, actor.x, actor.y, attack);
-        drawPlayer(ctx, actor.x, actor.y, { angle: walkAngle, moving, speed, walk, attack, time, hurt, flash: flash / 0.15 });
+        drawPlayer(ctx, actor.x, actor.y, { angle: walkAngle, moving, speed, walk, attack, dodge, time, hurt, flash: flash / 0.15 });
+        if (attack?.skill === "rush" && Math.sin(attack.angle) >= -0.5) drawRushShield(attack);
       } else {
         const { type, angle, moving, walk, windup, strike, dead, flash, attackType, variant } = actor;
         drawEnemy(ctx, actor.x, actor.y, {

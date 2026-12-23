@@ -68,10 +68,12 @@ function setup() {
   }
 
   const key = (type, code, fields) => dispatch(window, type, { code, ...fields });
-  const touch = (type, targets) => dispatch(document, type, { touches: targets.map(target => ({ target })) });
+  const touch = (type, targets, timeStamp) => dispatch(document, type, { touches: targets.map(target => ({ target })), timeStamp });
+  const windowPointer = (target, type, id, x, y, details = {}) =>
+    dispatch(window, type, { pointerType: "touch", pointerId: id, clientX: x, clientY: y, button: 0, target, ...details });
   const mode = () => modes.at(-1)?.mode ?? null;
   const controllerFamily = () => modes.at(-1)?.family;
-  return { input, key, touch, pointer, moveZone, joystick, thumb, buttons, pad, mode, controllerFamily, screen };
+  return { input, key, touch, pointer, windowPointer, moveZone, joystick, thumb, buttons, pad, mode, controllerFamily, screen };
 }
 
 test("the fixed stick reads direction from its fixed center and stays independent of combat", () => {
@@ -491,4 +493,81 @@ test("dispose removes input listeners and releases active pointers", () => {
   input.read();
   key("keydown", "KeyQ");
   assert.equal(input.read().rushPressed, false);
+});
+
+test("window pointer release and touch reconciliation recover a stuck joystick without dropping held attack", () => {
+  const { input, pointer, windowPointer, touch, moveZone, thumb, buttons } = setup();
+
+  // Drag down off moveZone where pointerup only reaches window.
+  pointer(moveZone, "pointerdown", 1, 100, 220, { timeStamp: 10 });
+  assert.equal(input.read().y, 1);
+  windowPointer(moveZone, "pointerup", 1, 100, 320, { timeStamp: 80 });
+  assert.equal(input.read().y, 0);
+  assert.equal(thumb.style["--stick-y"], undefined);
+  assert.equal(moveZone.hasPointerCapture(1), false);
+
+  // pointercancel on window also clears movement.
+  pointer(moveZone, "pointerdown", 2, 100, 220, { timeStamp: 200 });
+  assert.equal(input.read().y, 1);
+  windowPointer(moveZone, "pointercancel", 2, 100, 340, { timeStamp: 260 });
+  assert.equal(input.read().y, 0);
+
+  // touchend reconciles a stuck downward drag while preserving an independent held Attack touch.
+  pointer(buttons.attack, "pointerdown", 10, 600, 190);
+  pointer(moveZone, "pointerdown", 3, 100, 220, { timeStamp: 400 });
+  assert.equal(input.read().y, 1);
+  touch("touchend", [buttons.attack], 460);
+  let state = input.read();
+  assert.equal(state.y, 0);
+  assert.equal(state.attackHeld, true);
+  // A quick second downward tap still pairs with the touchend-finished pulse to Dodge down.
+  pointer(moveZone, "pointerdown", 4, 100, 220, { timeStamp: 560 });
+  state = input.read();
+  assert.equal(state.dodgePressed, true);
+  assert.deepEqual({ ...state.dodgeDirection }, { x: 0, y: 1 });
+  // touchcancel clears the stick and cancels any pending pulse.
+  touch("touchcancel", [], 600);
+  state = input.read();
+  assert.equal(state.y, 0);
+  assert.equal(state.attackHeld, false);
+
+  // touchend also releases a pending pulse cleanly without arming Dodge on touchcancel.
+  pointer(moveZone, "pointerdown", 5, 100, 220, { timeStamp: 900 });
+  touch("touchcancel", [], 950);
+  pointer(moveZone, "pointerdown", 6, 100, 220, { timeStamp: 1050 });
+  assert.equal(input.read().dodgePressed, false);
+  touch("touchend", [], 1300);
+
+  // Orphaned stickPointer whose capture vanished does not block a fresh touch.
+  pointer(moveZone, "pointerdown", 7, 100, 220, { timeStamp: 1500 });
+  moveZone.releasePointerCapture(7);
+  pointer(moveZone, "pointerdown", 8, 160, 150, { timeStamp: 1600 });
+  state = input.read();
+  assert.equal(state.x, 1);
+  assert.equal(state.y, 0);
+  touch("touchend", [], 1700);
+  assert.equal(input.read().x, 0);
+});
+
+test("combat touch buttons also release via window pointer events and touch reconciliation", () => {
+  const { input, windowPointer, pointer, touch, buttons } = setup();
+  pointer(buttons.rush, "pointerdown", 1, 500, 180);
+  assert.equal(input.read().rushPressed, true);
+  windowPointer(buttons.rush, "pointermove", 1, 500, 100);
+  windowPointer(buttons.rush, "pointerup", 1, 500, 100);
+  let state = input.read();
+  assert.equal(state.rushReleased, true);
+  assert.equal(state.rushAim.y, -1);
+
+  pointer(buttons.attack, "pointerdown", 2, 600, 190);
+  assert.equal(input.read().attackHeld, true);
+  touch("touchend", [], 100);
+  assert.equal(input.read().attackHeld, false);
+
+  pointer(buttons.rush, "pointerdown", 3, 500, 180);
+  assert.equal(input.read().rushHeld, true);
+  touch("touchcancel", [], 150);
+  state = input.read();
+  assert.equal(state.rushCanceled, true);
+  assert.equal(state.rushHeld, false);
 });

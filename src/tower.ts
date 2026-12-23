@@ -121,7 +121,9 @@ export const skills = {
   rush: { label: "Shield Rush", cooldown: skillCooldown, damage: 16, reach: 80, duration: 0.24,
     push: 115, stagger: 0.25, halfWidth: 22, shieldOffset: 15, buffer: 0.34 },
   bell: { label: "Bellbreaker", cooldown: skillCooldown, damage: 28, reach: 53, duration: 0.50, push: 88, stagger: 0.45 },
-  dodge: { duration: 0.17, distance: 34 }
+  dodge: { duration: 0.17, distance: 34 },
+  dashAttack: { duration: 0.22, contact: 0.28, wind: 0.12, range: 36, halfAngle: 1.15,
+    damage: 11, push: 44, advance: 8, pause: 0.032, sound: "sweep", impact: "impact" }
 };
 export const difficulties = {
   easy: { label: "Easy", health: 0.9, damage: 0.72, timing: 1.22, score: 0.8 },

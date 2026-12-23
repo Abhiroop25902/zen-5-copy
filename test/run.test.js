@@ -8,7 +8,7 @@ const fifteenFloorBestKey = "briar-stair-tower-v2-best-medium";
 const legacyBestKey = "moss-and-mace-tower-v1-best";
 
 function game({ hardSecondFloor = false, storage = new Map(), rushFixture, startsInPortrait = false,
-  autoStart = !startsInPortrait, difficulty = "medium" } = {}) {
+  autoStart = !startsInPortrait, difficulty = "medium", reducedMotion = false } = {}) {
   const nodes = new Map();
   const document = new EventTarget();
   const portrait = Object.assign(new EventTarget(), { matches: startsInPortrait });
@@ -38,7 +38,7 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
   const get = document.getElementById;
   let selectedDifficulty = difficulty;
   get("start-panel").querySelector = () => ({ value: selectedDifficulty });
-  const picture = { enemies: [], numbers: [], rings: [] };
+  const picture = { enemies: [], numbers: [], rings: [], ghosts: [] };
   let timestamp = 0;
   let input = {};
   let handlers;
@@ -103,14 +103,18 @@ function game({ hardSecondFloor = false, storage = new Map(), rushFixture, start
     try { return callback(); } finally { Math.random = previous; }
   };
   const engine = deterministic(() => createGame({ document, mount, tower: arena,
-    matchMedia: query => query === "(orientation: portrait)" ? portrait : { matches: false },
+    matchMedia: query => query === "(orientation: portrait)" ? portrait
+      : query === "(prefers-reduced-motion: reduce)" ? { matches: reducedMotion } : { matches: false },
     storage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     terrain: { draw(ctx, time, theme) {
-      picture.enemies.length = picture.numbers.length = picture.rings.length = 0;
+      picture.enemies.length = picture.numbers.length = picture.rings.length = picture.ghosts.length = 0;
       picture.theme = theme;
     } },
     sprites: {
-      drawPlayer(ctx, x, y, pose) { picture.player = { x, y, ...pose }; },
+      drawPlayer(ctx, x, y, pose) {
+        if (pose.ghost > 0) picture.ghosts.push({ x, y, ...pose });
+        else picture.player = { x, y, ...pose };
+      },
       drawEnemy(ctx, x, y, pose) { picture.enemies.push({ x, y, ...pose }); },
       drawSwing() {}
     },
@@ -803,4 +807,140 @@ test("the first sweep hits nearby foes and its forward diagonal edge", () => {
     tick(0.2);
     assert.equal(picture.numbers.includes("8"), hit, `target at ${x}, ${y}`);
   }
+});
+
+test("Dodge uses a burst-to-settle curve, plays dodge audio, and spawns afterimages unless reduced motion is set", () => {
+  const normal = rushEncounter("hex", 360);
+  normal.step();
+  const startX = normal.picture.player.x;
+  normal.step({ dodgePressed: true, x: 1 });
+  assert.ok(normal.sounds.includes("dodge"));
+  assert.ok(normal.picture.player.dodge);
+  normal.tick(0.08);
+  const midX = normal.picture.player.x;
+  const maxGhostsMid = normal.picture.ghosts.length;
+  normal.tick(0.11);
+  const endX = normal.picture.player.x;
+  const firstHalf = midX - startX;
+  const secondHalf = endX - midX;
+  assert.ok(Math.abs(endX - startX - originalTower.skills.dodge.distance) < 0.05);
+  assert.ok(firstHalf > secondHalf, `expected burst launch: ${firstHalf} > ${secondHalf}`);
+  assert.ok(maxGhostsMid >= 2, `expected fading afterimages during dodge, saw ${maxGhostsMid}`);
+
+  const reduced = game({ reducedMotion: true, rushFixture(arena) {
+    arena.enemyTypes.opponent = { health: 9999, speed: 0, attacks: ["hex"] };
+    arena.floors[0].spawns = [{ type: "opponent", x: 360, y: 158 }];
+  } });
+  reduced.step();
+  reduced.step({ dodgePressed: true, x: 1 });
+  assert.ok(reduced.sounds.includes("dodge"));
+  assert.equal(reduced.picture.ghosts.length, 0);
+  reduced.tick(0.08);
+  assert.equal(reduced.picture.ghosts.length, 0);
+});
+
+test("a fresh Attack press at Dodge start or mid-Dodge queues one directional Dash-Attack on landing", () => {
+  for (const timing of ["start", "mid"]) {
+    const combat = game({ rushFixture(arena) {
+      arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+      arena.enemyAttacks.bite.setup = 0;
+      arena.floors[0].spawns = [{ type: "target", x: 263, y: 158 }];
+    } });
+    combat.step({ x: 1 });
+    if (timing === "start") {
+      combat.step({ dodgePressed: true, attackPressed: true, attackHeld: true });
+    } else {
+      combat.step({ dodgePressed: true });
+      combat.tick(0.07);
+      combat.step({ attackPressed: true });
+    }
+    assert.equal(combat.picture.player.attack, null, `${timing}: no attack during protected Dodge`);
+    combat.tick(0.28);
+    assert.equal(combat.picture.numbers.includes(String(originalTower.skills.dashAttack.damage)), true,
+      `${timing}: dash-attack lands after Dodge`);
+  }
+
+  // Diagonal directional touch Dodge + mid-Dodge Attack hits along the diagonal.
+  const diagonal = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 252, y: 124 }];
+  } });
+  diagonal.step();
+  diagonal.step({ dodgePressed: true, dodgeDirection: { x: Math.SQRT1_2, y: -Math.SQRT1_2 } });
+  diagonal.tick(0.05);
+  diagonal.step({ attackPressed: true });
+  diagonal.tick(0.28);
+  assert.equal(diagonal.picture.numbers.includes(String(originalTower.skills.dashAttack.damage)), true);
+
+  // Merely holding Attack through Dodge without a fresh press does NOT fire Dash-Attack.
+  const heldOnly = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 263, y: 158 }];
+  } });
+  heldOnly.step({ x: 1 });
+  heldOnly.step({ dodgePressed: true, attackHeld: true });
+  heldOnly.tick(0.28);
+  assert.equal(heldOnly.picture.numbers.includes(String(originalTower.skills.dashAttack.damage)), false);
+
+  // Player is vulnerable once Dash-Attack starts after Dodge finishes.
+  const vulnerable = game({ rushFixture(arena) {
+    arena.enemyAttacks.hex.radius = 72;
+    arena.enemyTypes.caster = { health: 999, speed: 0, attacks: ["hex"] };
+    arena.floors[0].spawns = [{ type: "caster", x: 264, y: 158 }];
+  } });
+  vulnerable.step({ x: 0.01 });
+  for (let frame = 0; frame < 60 && !vulnerable.sounds.includes("lungeTell"); frame++) vulnerable.step();
+  for (let frame = 0; frame < 50; frame++) vulnerable.step();
+  vulnerable.step({ dodgePressed: true, attackPressed: true });
+  for (let frame = 1; frame < 11; frame++) vulnerable.step();
+  assert.equal(vulnerable.picture.player.attack?.kind, "dash");
+  assert.equal(vulnerable.get("health-value").textContent, "100 / 100");
+  vulnerable.step();
+  assert.equal(vulnerable.get("health-value").textContent, "83 / 100");
+});
+
+test("Shield Rush pushes close targets ahead of the shield, holds lateral-edge targets, and stops at walls", () => {
+  // Close target (along = 8 < shieldOffset = 15) is pushed cleanly ahead of the shield face.
+  const close = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 219, y: 158 }];
+  } });
+  close.step({ rushPressed: true });
+  close.tick(0.22);
+  assert.ok(close.picture.enemies[0].x >= close.picture.player.x + originalTower.skills.rush.shieldOffset - 0.1,
+    `close target ${close.picture.enemies[0].x} should stay ahead of shield ${close.picture.player.x + originalTower.skills.rush.shieldOffset}`);
+
+  // Diagonal Rush retains a target right near the lateral edge of halfWidth.
+  const { halfWidth } = originalTower.skills.rush;
+  const edge = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    const angle = Math.atan2(-1 / 0.78, 1);
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const along = 28;
+    const across = halfWidth - 0.2;
+    arena.floors[0].spawns = [{ type: "target", x: 211 + along * dx - across * dy, y: 158 + (along * dy + across * dx) * 0.78 }];
+  } });
+  const rushAim = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
+  edge.step({ rushPressed: true, rushHeld: true, rushReleased: false, rushAim });
+  edge.step({ rushReleased: true, rushAim });
+  edge.tick(0.14);
+  assert.equal(edge.picture.player.attack.hit.size, 1);
+  assert.equal(edge.picture.player.attack.pushing.size, 1);
+
+  // Target pinned near the arena wall stops both the foe and the Paladin without clipping past the wall.
+  const wall = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 425, y: 158 }];
+  } });
+  wall.tick(2, { x: 1 });
+  wall.step({ rushPressed: true });
+  wall.tick(0.24);
+  assert.ok(wall.picture.enemies[0].x <= originalTower.arenaView.x + originalTower.arenaView.radiusX + 0.05);
+  assert.ok(wall.picture.player.x <= wall.picture.enemies[0].x - originalTower.skills.rush.shieldOffset + 0.5);
 });
