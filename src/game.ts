@@ -109,7 +109,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   let rings: ImpactRing[];
   let afterimages: Afterimage[];
   let engaged: boolean;
-  let time: number, announcement: number, hitPause: number, shake: number, attackBuffer: number, rushBuffer: number;
+  let time: number, announcement: number, hitPause: number, shake: number, attackBuffer: number, rushBuffer: number, dodgeBuffer: number;
+  let queuedDodgeDirection: { x: number; y: number } | null = null;
   let lastTimestamp: number | undefined;
   let randomSeed;
   let landscapeFocus: HTMLElement | null = null;
@@ -171,7 +172,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     setMode("play");
     run.elapsed = 0;
     engaged = false;
-    time = announcement = hitPause = shake = attackBuffer = rushBuffer = 0;
+    time = announcement = hitPause = shake = attackBuffer = rushBuffer = dodgeBuffer = 0;
+    queuedDodgeDirection = null;
     lastTimestamp = undefined;
     projectiles = [];
     hazards = [];
@@ -244,7 +246,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
 
   function stopCombat() {
     input.clear();
-    attackBuffer = rushBuffer = 0;
+    attackBuffer = rushBuffer = dodgeBuffer = 0;
+    queuedDodgeDirection = null;
     player.moving = false;
     player.attack = null;
     player.dodge = null;
@@ -400,6 +403,17 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       || x * Math.cos(angle) + y * Math.sin(angle) >= distance * Math.cos(halfAngle));
   }
 
+  function inMeleeSwing(actor, target, angle, reach, halfAngle) {
+    if (inCone(actor, target, angle, reach, halfAngle)) return true;
+    const x = target.x - actor.x;
+    const y = (target.y - actor.y) / groundY;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const along = x * dx + y * dy;
+    const across = Math.abs(y * dx - x * dy);
+    return along >= -6 && along <= 22 && across <= 18;
+  }
+
   function inLane(origin, target, angle, reach, halfWidth, back = halfWidth) {
     const x = target.x - origin.x;
     const y = (target.y - origin.y) / groundY;
@@ -485,7 +499,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     for (const enemy of enemies) {
       if (enemy.health <= 0 || enemy.retreat > 0) continue;
       const inside = bell ? distanceBetween(player, enemy) <= spec.reach
-        : inCone(player, enemy, attack.angle, spec.range + 4, spec.halfAngle);
+        : inMeleeSwing(player, enemy, attack.angle, spec.range + 4, spec.halfAngle);
       if (!inside) continue;
       const angle = bell ? Math.atan2((enemy.y - player.y) / groundY, enemy.x - player.x) : attack.angle;
       defeated = hitEnemy(attack, spec, enemy, angle, frontalArmor(enemy)) || defeated;
@@ -577,12 +591,38 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     return { step, angle, elapsed: 0, phase: 0, contact: attacks[step].contact };
   }
 
+  function angleDelta(a: number, b: number) {
+    return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  }
+
+  function chooseAttackAngle(step: number) {
+    const spec = attacks[step];
+    const baseAngle = player.angle;
+    const maxRange = spec.range + 4 + spec.advance;
+    let bestAngle = baseAngle;
+    let bestDistance = Infinity;
+    for (const enemy of enemies) {
+      if (enemy.health <= 0 || enemy.retreat > 0) continue;
+      const x = enemy.x - player.x;
+      const y = (enemy.y - player.y) / groundY;
+      const distance = Math.hypot(x, y);
+      if (distance === 0 || distance > maxRange) continue;
+      const targetAngle = Math.atan2(y, x);
+      const diff = Math.abs(angleDelta(targetAngle, baseAngle));
+      const inForwardArc = diff <= 0.82;
+      const inCloseContact = distance <= 20 && diff <= Math.PI / 2 && player.speed === 0;
+      if ((inForwardArc || inCloseContact) && distance < bestDistance) {
+        bestDistance = distance;
+        bestAngle = targetAngle;
+      }
+    }
+    return bestAngle;
+  }
+
   function startAttack() {
     const attackStep = player.comboWindow > 0 && player.previousStep < riseStep
       ? player.previousStep + 1 : 0;
-    const dx = Math.cos(player.angle);
-    const dy = Math.sin(player.angle);
-    const angle = player.horizontal ? (dx < 0 ? Math.PI : 0) : (dy < 0 ? -Math.PI / 2 : Math.PI / 2);
+    const angle = chooseAttackAngle(attackStep);
     player.attack = attackPose(attackStep, angle);
     player.comboWindow = 0;
     attackBuffer = 0;
@@ -611,6 +651,34 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     player.comboWindow = attackBuffer = 0;
   }
 
+  function startDodge(actions: InputActions) {
+    const dir = queuedDodgeDirection ?? actions.dodgeDirection
+      ?? (actions.x || actions.y ? { x: actions.x, y: actions.y } : null);
+    const angle = dir ? Math.atan2(dir.y, dir.x) : player.angle;
+    dodgeBuffer = 0;
+    queuedDodgeDirection = null;
+    if (wallTravel(player, Math.cos(angle), Math.sin(angle) * groundY, skills.dodge.distance) <= 0.02) {
+      return false;
+    }
+    clearRush();
+    player.attack = null;
+    player.previousStep = -1;
+    player.comboWindow = 0;
+    attackBuffer = 0;
+    player.angle = angle;
+    if (dir && Math.abs(Math.abs(dir.x) - Math.abs(dir.y)) > 0.12) {
+      player.horizontal = Math.abs(dir.x) > Math.abs(dir.y);
+    }
+    player.walkAngle = angle;
+    player.dodge = {
+      angle, elapsed: 0, phase: 0, moved: false, done: false,
+      dashAttack: actions.attackPressed, nextGhost: 0
+    };
+    arenaAudio.play("dodge");
+    if (!reducedMotion.matches) spawnDashDust(player.x, player.y, angle);
+    return true;
+  }
+
   function updatePlayer(dt: number, actions: InputActions) {
     const { x: dx, y: dy } = actions;
     player.speed = Math.hypot(dx, dy);
@@ -632,6 +700,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
         player.hurt = null;
         if (player.health === 0) finish(false);
       }
+      dodgeBuffer = Math.max(0, dodgeBuffer - dt);
+      if (dodgeBuffer === 0) queuedDodgeDirection = null;
       return;
     }
 
@@ -642,23 +712,13 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       if (Math.abs(turn) > Math.PI / 8 + 0.06) player.walkAngle = Math.round(player.angle / (Math.PI / 4)) * Math.PI / 4;
       if (Math.abs(Math.abs(dx) - Math.abs(dy)) > player.speed * 0.12) player.horizontal = Math.abs(dx) > Math.abs(dy);
     }
+    if (!player.dodge && player.attack && !player.attack.skill && dodgeBuffer > 0) {
+      startDodge(actions);
+    }
     if (!player.attack && !player.dodge) {
       if (rushBuffer > 0 && player.cooldowns.rush === 0) startSkill("rush", queuedRushAngle);
       else if (actions.bellPressed && player.cooldowns.bell === 0) startSkill("bell");
-      else if (actions.dodgePressed) {
-        clearRush();
-        if (actions.dodgeDirection) {
-          const { x: ddx, y: ddy } = actions.dodgeDirection;
-          player.angle = Math.atan2(ddy, ddx);
-          if (Math.abs(Math.abs(ddx) - Math.abs(ddy)) > 0.12) player.horizontal = Math.abs(ddx) > Math.abs(ddy);
-        }
-        player.walkAngle = player.angle;
-        player.dodge = { angle: player.angle, elapsed: 0, phase: 0, moved: false, done: false,
-          dashAttack: actions.attackPressed, nextGhost: 0 };
-        if (actions.attackPressed) attackBuffer = 0;
-        arenaAudio.play("dodge");
-        if (!reducedMotion.matches) spawnDashDust(player.x, player.y, player.dodge.angle);
-      }
+      else if (dodgeBuffer > 0 && startDodge(actions)) {}
       else if (rushAimAngle === undefined && (attackBuffer > 0 || actions.attackHeld)) startAttack();
     }
 
@@ -676,15 +736,17 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       const movingTime = Math.min(dt, spec.duration - dodge.elapsed);
       dodge.elapsed += movingTime;
       dodge.phase = dodge.elapsed / spec.duration;
-      while (!reducedMotion.matches && dodge.nextGhost < dodgeGhostPhases.length
-        && dodge.phase >= dodgeGhostPhases[dodge.nextGhost]) {
-        afterimages.push({ x, y, angle: dodge.angle, phase: dodge.phase, life: 0.16, maxLife: 0.16 });
-        dodge.nextGhost++;
-      }
       const sx = Math.cos(dodge.angle);
       const sy = Math.sin(dodge.angle) * groundY;
       const stepDistance = spec.distance * (dodgeCurve(dodge.phase) - dodgeCurve(prevPhase));
       const distance = wallTravel(player, sx, sy, stepDistance);
+      if (distance > 0.02) {
+        while (!reducedMotion.matches && dodge.nextGhost < dodgeGhostPhases.length
+          && dodge.phase >= dodgeGhostPhases[dodge.nextGhost]) {
+          afterimages.push({ x, y, angle: dodge.angle, phase: dodge.phase, life: 0.16, maxLife: 0.16 });
+          dodge.nextGhost++;
+        }
+      }
       player.x += sx * distance;
       player.y += sy * distance;
       dodge.moved = distance > 0.02;
@@ -735,6 +797,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     if (player.moving) player.walk = (player.walk + travelled) % (Math.PI * 2 / 0.32);
     attackBuffer = Math.max(0, attackBuffer - dt);
     rushBuffer = Math.max(0, rushBuffer - dt);
+    dodgeBuffer = Math.max(0, dodgeBuffer - dt);
+    if (dodgeBuffer === 0) queuedDodgeDirection = null;
   }
 
   function damagePlayer(damage, angle) {
@@ -747,6 +811,8 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
     player.attack = null;
     player.dodge = null;
     player.comboWindow = 0;
+    dodgeBuffer = 0;
+    queuedDodgeDirection = null;
     clearRush();
     damageNumber(player, damage, "hurt");
     spawnSparks(player.x, player.y - 15, angle, 9, "hurt");
@@ -1014,11 +1080,18 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   function cancelInputs() {
     clearRush();
     attackBuffer = 0;
+    dodgeBuffer = 0;
+    queuedDodgeDirection = null;
   }
 
   function update(dt: number, actions: InputActions) {
     time += dt;
     if (run.mode === "play" && actions.attackPressed) attackBuffer = 0.22;
+    if (run.mode === "play" && !player.dodge && actions.dodgePressed) {
+      dodgeBuffer = skills.dodge.buffer;
+      queuedDodgeDirection = actions.dodgeDirection
+        ?? (actions.x || actions.y ? { x: actions.x, y: actions.y } : null);
+    }
     if (actions.rushCanceled) clearRush();
     if (run.mode === "play" && !player.hurt && !player.dodge && !player.attack?.skill) {
       // A cancellation and the next press can both arrive between frames. Cancel the old aim first.

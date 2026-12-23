@@ -944,3 +944,222 @@ test("Shield Rush pushes close targets ahead of the shield, holds lateral-edge t
   assert.ok(wall.picture.enemies[0].x <= originalTower.arenaView.x + originalTower.arenaView.radiusX + 0.05);
   assert.ok(wall.picture.player.x <= wall.picture.enemies[0].x - originalTower.skills.rush.shieldOffset + 0.5);
 });
+
+test("Dodge immediately cancels basic combo swings, rise/land finisher, and Dash-Attack", () => {
+  // Basic step 0 cancel avoids an incoming hex and ignores held attackHeld (no Dash-Attack).
+  const step0 = game({ rushFixture(arena) {
+    arena.enemyAttacks.hex.radius = 72;
+    arena.enemyTypes.caster = { health: 999, speed: 0, attacks: ["hex"] };
+    arena.floors[0].spawns = [{ type: "caster", x: 264, y: 158 }];
+  } });
+  step0.step({ x: 0.01 });
+  for (let frame = 0; frame < 60 && !step0.sounds.includes("lungeTell"); frame++) step0.step();
+  assert.ok(step0.sounds.includes("lungeTell"));
+  for (let frame = 0; frame < 55; frame++) step0.step();
+  step0.step({ attackHeld: true });
+  assert.ok(step0.picture.player.attack && !step0.picture.player.attack.skill);
+  step0.step({ dodgePressed: true, attackHeld: true, dodgeDirection: { x: 0, y: -1 } });
+  assert.equal(step0.picture.player.attack, null);
+  assert.ok(step0.picture.player.dodge);
+  step0.tick(0.20, { attackHeld: true });
+  assert.ok(step0.sounds.includes("hex"));
+  assert.equal(step0.get("health-value").textContent, "100 / 100");
+  assert.equal(step0.picture.numbers.includes(String(originalTower.skills.dashAttack.damage)), false);
+
+  // Cancel during riseStep / landStep (steps 3 and 4).
+  const finisher = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 260, y: 158 }];
+  } });
+  for (let frame = 0; frame < 120 && finisher.picture.player.attack?.step !== 3; frame++) {
+    finisher.step({ attackHeld: true });
+  }
+  assert.equal(finisher.picture.player.attack?.step, 3);
+  finisher.step({ dodgePressed: true, attackHeld: true });
+  assert.equal(finisher.picture.player.attack, null);
+  assert.ok(finisher.picture.player.dodge);
+
+  const landing = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 260, y: 158 }];
+  } });
+  for (let frame = 0; frame < 140 && landing.picture.player.attack?.step !== 4; frame++) {
+    landing.step({ attackHeld: true });
+  }
+  assert.equal(landing.picture.player.attack?.step, 4);
+  landing.step({ dodgePressed: true, attackHeld: true });
+  assert.equal(landing.picture.player.attack, null);
+  assert.ok(landing.picture.player.dodge);
+
+  // Cancel during Dash-Attack.
+  const dashCancel = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 280, y: 158 }];
+  } });
+  dashCancel.step({ dodgePressed: true, attackPressed: true });
+  for (let frame = 0; frame < 20 && dashCancel.picture.player.attack?.kind !== "dash"; frame++) {
+    dashCancel.step();
+  }
+  assert.equal(dashCancel.picture.player.attack?.kind, "dash");
+  dashCancel.step({ dodgePressed: true, dodgeDirection: { x: 0, y: 1 } });
+  assert.equal(dashCancel.picture.player.attack, null);
+  assert.ok(dashCancel.picture.player.dodge);
+  assert.ok(Math.abs(dashCancel.picture.player.dodge.angle - Math.PI / 2) < 1e-6);
+});
+
+test("Dodge buffers across hitPause and skills, and clears on taking damage", () => {
+  // Buffer during hitPause right after a basic swing connects.
+  const pauseCase = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 235, y: 158 }];
+  } });
+  pauseCase.step({ attackHeld: true });
+  for (let frame = 0; frame < 20 && !pauseCase.picture.numbers.includes("8"); frame++) {
+    pauseCase.step();
+  }
+  assert.ok(pauseCase.picture.numbers.includes("8"));
+  const startY = pauseCase.picture.player.y;
+  pauseCase.step({ dodgePressed: true, dodgeDirection: { x: 0, y: -1 } });
+  pauseCase.tick(0.08);
+  assert.ok(pauseCase.sounds.includes("dodge"));
+  assert.ok(pauseCase.picture.player.y < startY - 5);
+
+  // Buffer near the end of Bellbreaker: Bellbreaker still hits, then Dodge fires immediately.
+  const bellCase = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 240, y: 158 }];
+  } });
+  bellCase.step({ bellPressed: true });
+  bellCase.tick(0.42);
+  assert.equal(bellCase.picture.player.attack?.skill, "bell");
+  bellCase.step({ dodgePressed: true, dodgeDirection: { x: 0, y: 1 } });
+  assert.equal(bellCase.picture.player.attack?.skill, "bell", "Bellbreaker is not canceled");
+  bellCase.tick(0.14);
+  assert.ok(bellCase.picture.numbers.includes(String(originalTower.skills.bell.damage)));
+  assert.ok(bellCase.sounds.includes("dodge"));
+  assert.ok(bellCase.picture.player.dodge || bellCase.picture.player.y > 165);
+
+  // Buffer near the end of Shield Rush: Rush completes, then Dodge fires immediately.
+  const rushCase = rushEncounter("hex", 360);
+  rushCase.step({ rushPressed: true });
+  rushCase.tick(0.16);
+  assert.equal(rushCase.picture.player.attack?.skill, "rush");
+  rushCase.step({ dodgePressed: true, dodgeDirection: { x: 0, y: -1 } });
+  assert.equal(rushCase.picture.player.attack?.skill, "rush", "Shield Rush is not canceled");
+  rushCase.tick(0.14);
+  assert.ok(rushCase.sounds.includes("dodge"));
+  assert.ok(rushCase.picture.player.y < 150);
+
+  // Buffered Dodge is cleared if the player takes damage during a skill or hurt lockout.
+  const hurtCase = game({ rushFixture(arena) {
+    arena.enemyAttacks.hex.radius = 72;
+    arena.enemyTypes.caster = { health: 999, speed: 0, attacks: ["hex"] };
+    arena.floors[0].spawns = [{ type: "caster", x: 264, y: 158 }];
+  } });
+  hurtCase.step({ x: 0.01 });
+  for (let frame = 0; frame < 60 && !hurtCase.sounds.includes("lungeTell"); frame++) hurtCase.step();
+  for (let frame = 0; frame < 60; frame++) hurtCase.step();
+  hurtCase.step({ bellPressed: true });
+  hurtCase.step({ dodgePressed: true, dodgeDirection: { x: 0, y: -1 } });
+  for (let frame = 0; frame < 4 && !hurtCase.sounds.includes("hurt"); frame++) hurtCase.step();
+  assert.ok(hurtCase.sounds.includes("hurt"));
+  assert.equal(hurtCase.sounds.includes("dodge"), false);
+  hurtCase.tick(0.35);
+  assert.equal(hurtCase.sounds.includes("dodge"), false);
+});
+
+test("stale attackBuffer is cleared when Dodge starts so no swing auto-fires on landing", () => {
+  const combat = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 263, y: 158 }];
+  } });
+  combat.step({ x: 1 });
+  // Tap Attack to seed attackBuffer, then Dodge on a later frame without pressing Attack.
+  combat.step({ attackPressed: true });
+  combat.step({ dodgePressed: true });
+  assert.ok(combat.picture.player.dodge);
+  combat.tick(0.28);
+  assert.equal(combat.picture.player.attack, null);
+  assert.deepEqual(combat.picture.numbers, []);
+});
+
+test("zero-distance wall Dodge stays silent, emits no afterimages, and does not cancel an active swing", () => {
+  const idle = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 350, y: 100 }];
+  } });
+  idle.tick(3, { x: 1 });
+  assert.ok(idle.picture.player.x > 429.9);
+  const beforeSounds = idle.sounds.filter(s => s === "dodge").length;
+  idle.step({ dodgePressed: true, dodgeDirection: { x: 1, y: 0 } });
+  assert.equal(idle.picture.player.dodge, null);
+  assert.equal(idle.sounds.filter(s => s === "dodge").length, beforeSounds);
+  assert.equal(idle.picture.ghosts.length, 0);
+
+  // Mid-swing wall-blocked Dodge must not cancel the active swing.
+  const swinging = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 350, y: 100 }];
+  } });
+  swinging.tick(3, { x: 1 });
+  swinging.step({ attackHeld: true });
+  assert.ok(swinging.picture.player.attack);
+  swinging.step({ dodgePressed: true, dodgeDirection: { x: 1, y: 0 } });
+  assert.ok(swinging.picture.player.attack, "wall-blocked Dodge leaves active swing running");
+  assert.equal(swinging.picture.player.dodge, null);
+  assert.equal(swinging.sounds.filter(s => s === "dodge").length, 0);
+  assert.equal(swinging.picture.ghosts.length, 0);
+});
+
+test("close-range melee overlap and soft forward-arc targeting hit adjacent and diagonal foes", () => {
+  // Close target beside the Paladin's shoulder (distance ~14.1) connects on the first swing.
+  const shoulder = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 211, y: 147 }];
+  } });
+  shoulder.step({ x: 1, attackHeld: true });
+  shoulder.tick(0.2);
+  assert.equal(shoulder.picture.numbers.includes("8"), true, "shoulder-adjacent close target should be hit");
+
+  // Diagonal forward target (~35° off-axis) is softly tracked and hit.
+  const diagonalFoe = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 237, y: 140 }];
+  } });
+  diagonalFoe.step({ attackHeld: true });
+  assert.ok(diagonalFoe.picture.player.attack.angle < -0.2 && diagonalFoe.picture.player.attack.angle > -0.82);
+  diagonalFoe.tick(0.2);
+  assert.equal(diagonalFoe.picture.numbers.includes("8"), true);
+
+  // When two targets sit in the forward arc, the closer one is chosen.
+  const twoFoes = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [
+      { type: "target", x: 248, y: 142 },
+      { type: "target", x: 229, y: 168 }
+    ];
+  } });
+  twoFoes.step({ attackHeld: true });
+  assert.ok(twoFoes.picture.player.attack.angle > 0.2, "aims toward the closer lower target");
+
+  // Walking diagonally swings diagonally instead of snapping to a cardinal.
+  const diagWalk = game({ rushFixture(arena) {
+    arena.enemyTypes.target = { health: 999, speed: 0, attacks: ["bite"] };
+    arena.enemyAttacks.bite.setup = 0;
+    arena.floors[0].spawns = [{ type: "target", x: 380, y: 210 }];
+  } });
+  diagWalk.step({ x: Math.SQRT1_2, y: -Math.SQRT1_2 });
+  diagWalk.step({ x: Math.SQRT1_2, y: -Math.SQRT1_2, attackHeld: true });
+  assert.ok(Math.abs(diagWalk.picture.player.attack.angle + Math.PI / 4) < 0.05);
+});
