@@ -711,6 +711,18 @@ test("L3 dodges along movement or the last facing when the stick is neutral", ()
   assert(neutral.picture.player.x < x - 30);
 });
 
+test("directional touch Dodge turns and dodges in the requested direction even after release", () => {
+  const combat = rushEncounter("hex", 360);
+  combat.step();
+  combat.step({ x: 1 });
+  const startX = combat.picture.player.x;
+  const startY = combat.picture.player.y;
+  combat.step({ dodgePressed: true, dodgeDirection: { x: 0, y: -1 } });
+  combat.tick(0.17);
+  assert(combat.picture.player.y < startY - 24);
+  assert(Math.abs(combat.picture.player.x - startX) < 1);
+});
+
 test("a boss on floor six uses the next tier's health scale", () => {
   const combat = game({ difficulty: "hard", rushFixture(arena) {
     arena.enemyTypes.rootbinder.health = 100;

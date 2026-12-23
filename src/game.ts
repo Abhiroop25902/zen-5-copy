@@ -70,7 +70,7 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
   const primaryTouch = matchMedia("(pointer: coarse)");
   const inputHints = {
     keyboard: { move: "Move with WASD or the arrow keys.", attack: "J / Space", rush: "Q", bell: "E" },
-    touch: { move: "Drag on the left side to move. Double-tap there to Dodge in the direction you face.", attack: "", rush: "", bell: "" },
+    touch: { move: "Use the left joystick to move. Double-tap or flick twice in a direction to Dodge that way.", attack: "", rush: "", bell: "" },
     gamepad: { move: "Move with the left stick or directional pad. Press the left stick to Dodge.", attack: "South", rush: "West", bell: "North" }
   };
   const groundY = 0.78;
@@ -603,6 +603,11 @@ export function createGame({ document, matchMedia, storage, mount, makeInput, au
       else if (actions.bellPressed && player.cooldowns.bell === 0) startSkill("bell");
       else if (actions.dodgePressed) {
         clearRush();
+        if (actions.dodgeDirection) {
+          const { x: ddx, y: ddy } = actions.dodgeDirection;
+          player.angle = Math.atan2(ddy, ddx);
+          if (Math.abs(Math.abs(ddx) - Math.abs(ddy)) > 0.12) player.horizontal = Math.abs(ddx) > Math.abs(ddy);
+        }
         player.walkAngle = player.angle;
         player.dodge = { angle: player.angle, elapsed: 0, moved: false };
       }
